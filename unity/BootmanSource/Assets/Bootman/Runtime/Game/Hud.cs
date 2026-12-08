@@ -36,8 +36,13 @@ namespace Bootman.Game
         readonly List<Label> _chipPool = new List<Label>();
         Vector2 _downPos; bool _down;
         public event Action<Vector2> WorldTapped; // screen coordinates (origin bottom-left)
+        /// <summary>Camera gestures on the map: drag delta in screen pixels (y up), zoom factor (above 1 = zoom out),
+        /// and the view button that switches between following Bootman and the whole lot.</summary>
+        public event Action<Vector2> WorldDragged; public event Action<float> WorldZoomed; public event Action ViewToggled;
+        readonly Dictionary<int, Vector3> _pointers = new Dictionary<int, Vector3>(); bool _dragging; float _pinch;
+        float PinchSpan() { Vector3 a = default, b = default; int i = 0; foreach (var p in _pointers.Values) { if (i == 0) a = p; else if (i == 1) b = p; i++; } return i >= 2 ? (a - b).magnitude : 0; }
         public event Action BeerPongRequested;
-        Button _pongButton;
+        Button _pongButton, _viewButton;
 
         public static Hud Create(Transform parent)
         {
@@ -70,16 +75,39 @@ namespace Bootman.Game
             _root.pickingMode = PickingMode.Ignore;
 
             _world = S(new VisualElement { name = "world-input" }, s => { s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0; });
-            _world.RegisterCallback<PointerDownEvent>(e => { _down = true; _downPos = e.position; });
+            _world.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (e.isPrimary) _pointers.Clear(); // drop any finger whose release was never delivered
+                _pointers[e.pointerId] = e.position;
+                if (_pointers.Count == 1) { _down = true; _dragging = false; _downPos = e.position; }
+                else { _down = false; _pinch = PinchSpan(); } // a second finger turns the gesture into a pinch, never a tap
+            });
+            _world.RegisterCallback<PointerMoveEvent>(e =>
+            {
+                if (!_pointers.ContainsKey(e.pointerId)) return;
+                var size = _root.layout.size; if (size.x <= 0) return;
+                var last = _pointers[e.pointerId]; _pointers[e.pointerId] = e.position;
+                if (_pointers.Count >= 2)
+                {
+                    float span = PinchSpan();
+                    if (_pinch > 1 && span > 1) WorldZoomed?.Invoke(_pinch / span);
+                    _pinch = span; return;
+                }
+                if (!_down) return;
+                if (!_dragging && ((Vector2)e.position - _downPos).magnitude > 14f) { _dragging = true; last = _downPos; }
+                if (_dragging) WorldDragged?.Invoke(new Vector2((e.position.x - last.x) * Screen.width / size.x, -(e.position.y - last.y) * Screen.height / size.y));
+            });
             _world.RegisterCallback<PointerUpEvent>(e =>
             {
+                _pointers.Remove(e.pointerId);
                 if (!_down) return; _down = false;
-                if (((Vector2)e.position - _downPos).magnitude > 14f) return; // a drag is not a tap
+                if (_dragging || ((Vector2)e.position - _downPos).magnitude > 14f) return; // a drag is not a tap
                 var size = _root.layout.size; if (size.x <= 0) return;
                 var screen = new Vector2(e.position.x * Screen.width / size.x, Screen.height - e.position.y * Screen.height / size.y);
                 WorldTapped?.Invoke(screen);
             });
-            _world.RegisterCallback<PointerCancelEvent>(_ => _down = false);
+            _world.RegisterCallback<PointerCancelEvent>(e => { _pointers.Remove(e.pointerId); _down = false; });
+            _world.RegisterCallback<WheelEvent>(e => WorldZoomed?.Invoke(e.delta.y > 0 ? 1.12f : 1 / 1.12f));
             _root.Add(_world);
 
             _chips = S(new VisualElement { name = "chips", pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0; });
@@ -100,6 +128,12 @@ namespace Bootman.Game
             _pongButton.name = "open-beer-pong";
             S(_pongButton, s => { s.position = Position.Absolute; s.right = 8; s.bottom = 8; s.fontSize = 12; s.minHeight = 36; Pad(s, 6, 10); s.marginTop = 0; });
             _root.Add(_pongButton);
+
+            // Camera: switch between the close view that follows Bootman and the whole lot
+            _viewButton = MakeButton(new SheetButton { Label = "LOT VIEW", Style = ButtonStyle.Secondary, OnClick = () => ViewToggled?.Invoke() });
+            _viewButton.name = "toggle-view";
+            S(_viewButton, s => { s.position = Position.Absolute; s.right = 8; s.top = 100; s.fontSize = 12; s.minHeight = 34; Pad(s, 5, 10); s.marginTop = 0; });
+            _root.Add(_viewButton);
 
             _toastBox = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.top = 92; s.left = 0; s.right = 0; s.alignItems = Align.Center; });
             _root.Add(_toastBox);
@@ -281,7 +315,7 @@ namespace Bootman.Game
 
         public void SetGameplayVisible(bool on)
         {
-            foreach (var e in new[] { _chips, _footer, _pongButton }) e.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+            foreach (var e in new VisualElement[] { _chips, _footer, _pongButton, _viewButton }) e.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             if (!on) HideSheet();
         }
     }

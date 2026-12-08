@@ -63,10 +63,10 @@ namespace Bootman.Tests
             pong.TestReplay();
             Assert.IsTrue(pong.TestAimCup(1)); Assert.IsTrue(pong.TestThrow());
             pong.TestExit();
+            Assert.AreEqual(before, JsonUtility.ToJson(s), "nothing changed on the way out"); // compared before the patrol ticks again
             yield return null; yield return null;
             Assert.IsNull(d.BeerPong, "tavern closed");
             Assert.AreEqual(1f, Time.timeScale, "patrol running again");
-            Assert.AreEqual(before, JsonUtility.ToJson(s), "nothing changed on the way out");
 
             float wait = s.Job(id).Wait, remaining = s.Remaining;
             yield return new WaitForSeconds(2f);

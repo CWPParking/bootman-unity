@@ -29,7 +29,44 @@ namespace Bootman.Game
             go.name = "BootmanModel";
             var rig = go.AddComponent<RiggedBootman>();
             if (!rig.Init()) { Destroy(go); return null; }
+            ApplyUniformMaterial(go);
             return rig;
+        }
+
+        public const string AlbedoPath = "Characters/Textures/Bootman_Texture_0";
+
+        /// <summary>
+        /// Makes the imported material safe to light. The FBX material arrives with a normal map that is not imported as
+        /// a normal map and with glossy defaults, which showed as light-grey blotches on the navy polo and khaki trousers
+        /// (specular and sky reflection on scrambled normals). The uniform is matte cloth: force the albedo
+        /// (Bootman_Texture_0, the only colour texture), no metal, low smoothness, no highlights or environment
+        /// reflections, opaque, and drop the normal/metallic/occlusion maps. Works on instance copies only.
+        /// </summary>
+        public static void ApplyUniformMaterial(GameObject model)
+        {
+            var albedo = Resources.Load<Texture2D>(AlbedoPath);
+            if (albedo == null) Debug.LogWarning("[Bootman] Uniform texture not found at Resources/" + AlbedoPath + "; keeping the imported texture.");
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.materials;
+                foreach (var m in mats)
+                {
+                    if (m == null) continue;
+                    foreach (var tex in new[] { "_BaseMap", "_MainTex" }) if (m.HasProperty(tex) && (albedo != null || m.GetTexture(tex) == null)) m.SetTexture(tex, albedo);
+                    foreach (var col in new[] { "_BaseColor", "_Color" }) if (m.HasProperty(col)) m.SetColor(col, Color.white);
+                    foreach (var tex in new[] { "_BumpMap", "_MetallicGlossMap", "_SpecGlossMap", "_OcclusionMap", "_ParallaxMap", "_EmissionMap", "_DetailNormalMap", "_DetailAlbedoMap" }) if (m.HasProperty(tex)) m.SetTexture(tex, null);
+                    foreach (var kw in new[] { "_NORMALMAP", "_METALLICSPECGLOSSMAP", "_METALLICGLOSSMAP", "_SPECGLOSSMAP", "_OCCLUSIONMAP", "_PARALLAXMAP", "_EMISSION", "_DETAIL_MULX2", "_ALPHATEST_ON", "_SURFACE_TYPE_TRANSPARENT", "_ALPHAPREMULTIPLY_ON", "_ALPHABLEND_ON" }) m.DisableKeyword(kw);
+                    void F(string n, float v) { if (m.HasProperty(n)) m.SetFloat(n, v); }
+                    F("_Metallic", 0); F("_Smoothness", .08f); F("_Glossiness", .08f); F("_GlossMapScale", .08f); F("_BumpScale", 1); F("_OcclusionStrength", 0);
+                    F("_SpecularHighlights", 0); F("_EnvironmentReflections", 0); F("_GlossyReflections", 0);
+                    m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF"); m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF"); m.EnableKeyword("_GLOSSYREFLECTIONS_OFF");
+                    if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
+                    // Opaque, depth-writing (an FBX "alpha" link can otherwise import the body as transparent)
+                    F("_Surface", 0); F("_AlphaClip", 0); F("_Mode", 0); F("_ZWrite", 1); F("_SrcBlend", 1); F("_DstBlend", 0);
+                    m.SetOverrideTag("RenderType", "Opaque"); m.renderQueue = 2000;
+                }
+                r.materials = mats;
+            }
         }
 
         bool Init()

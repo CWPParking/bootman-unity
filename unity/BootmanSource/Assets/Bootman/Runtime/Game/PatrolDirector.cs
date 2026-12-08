@@ -58,6 +58,9 @@ namespace Bootman.Game
             SetupCamera();
             _hud = Hud.Create(transform);
             _hud.WorldTapped += OnWorldTapped;
+            _hud.WorldDragged += d => { if (_mode == Mode.Playing && !_hud.OverlayVisible) _patrolCam?.Pan(d); };
+            _hud.WorldZoomed += z => { if (_mode == Mode.Playing && !_hud.OverlayVisible) _patrolCam?.Zoom(z); };
+            _hud.ViewToggled += () => { if (_mode == Mode.Playing) _patrolCam?.ToggleOverview(); };
             _hud.BeerPongRequested += OpenBeerPong;
 
             var loaded = _store.TryLoad(out var saved, out var note);
@@ -109,24 +112,6 @@ namespace Bootman.Game
             _cam.clearFlags = CameraClearFlags.SolidColor; _cam.backgroundColor = new Color(.47f, .62f, .72f);
         }
 
-        void FitPatrolCamera()
-        {
-            // Look north over the lot at a fixed pitch and pull back until the whole lot, entrance and cafe front fit,
-            // leaving room for the stat bar (top) and the vehicle sheet (bottom).
-            var pitch = Quaternion.Euler(56, 0, 0);
-            var target = new Vector3(0, 0, 1.5f);
-            var pts = new[] { new Vector3(FrontLot.MinX - .5f, 0, FrontLot.MinZ - 3f), new Vector3(FrontLot.MaxX + .5f, 0, FrontLot.MinZ - 3f), new Vector3(FrontLot.MinX - .5f, 4, FrontLot.MaxZ + 4.5f), new Vector3(FrontLot.MaxX + .5f, 4, FrontLot.MaxZ + 4.5f) };
-            float lo = 10, hi = 200;
-            for (int i = 0; i < 30; i++)
-            {
-                float d = (lo + hi) / 2;
-                _cam.transform.SetPositionAndRotation(target - pitch * Vector3.forward * d, pitch);
-                bool fits = pts.All(p => { var v = _cam.WorldToViewportPoint(p); return v.z > 0 && v.x > .02f && v.x < .98f && v.y > .16f && v.y < .86f; });
-                if (fits) hi = d; else lo = d;
-            }
-            _cam.transform.SetPositionAndRotation(target - pitch * Vector3.forward * hi, pitch);
-        }
-
         void OrbitLandingCamera()
         {
             _orbit += Time.deltaTime * 6f;
@@ -157,7 +142,7 @@ namespace Bootman.Game
             PatrolEngine.StartShift(_s);
             Save();
             _hud.HideLanding(); _hud.SetGameplayVisible(true);
-            _mode = Mode.Playing; FitPatrolCamera(); _lotCamPos = _cam.transform.position; _lotCamRot = _cam.transform.rotation; _workBlend = 0; _lastAspect = _cam.aspect;
+            _mode = Mode.Playing; _patrolCam ??= new PatrolCamera(_cam); _patrolCam.EnterPatrol(_bootman.transform.position);
             _hud.Toast(fresh ? "Shift started. Tap a car to inspect it." : "Welcome back. Your shift continues.");
         }
 
@@ -189,7 +174,6 @@ namespace Bootman.Game
             if (_mode == Mode.Landing) OrbitLandingCamera();
             else
             {
-                if (_cam.aspect != _lastAspect) { _lastAspect = _cam.aspect; FitPatrolCamera(); _lotCamPos = _cam.transform.position; _lotCamRot = _cam.transform.rotation; }
                 UpdateWorkCamera();
                 if (!_hud.OverlayVisible)
                 {
@@ -216,22 +200,24 @@ namespace Bootman.Game
             _van.ShowReady(Mathf.Clamp(PatrolEngine.Stats(_s).Ready + _awaitingPickup - _notYetStowed, 0, Rules.Capacity));
             if (_mode == Mode.Playing) { UpdateHud(); UpdateChips(); }
         }
-        float _lastAspect, _upgradeTimer;
+        PatrolCamera _patrolCam;
+        float _upgradeTimer;
         /// <summary>Real wall-clock time for upgrade and energy-drink timers (never the pausable game clock).</summary>
         static long NowMs => System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        Vector3 _lotCamPos; Quaternion _lotCamRot; float _workBlend;
 
-        // Work camera (as in the web game's work-camera.js): while Bootman installs or removes boots, ease in close
-        // behind him so the trunk pickup, kneeling and both clamps are readable; ease back to the whole lot after.
+        // Work camera (as in the web game's work-camera.js): the patrol camera follows Bootman, and while he installs or
+        // removes boots it swings in to the driver's side of that car so both clamps are readable (see PatrolCamera).
         void UpdateWorkCamera()
         {
             bool working = _busy || _stow != null;
-            _workBlend = Mathf.MoveTowards(_workBlend, working ? 1 : 0, Time.deltaTime / .8f);
-            float k = Mathf.SmoothStep(0, 1, _workBlend);
-            var focus = _bootman.transform.position + Vector3.up * .6f;
-            var rot = Quaternion.Euler(48, 0, 0);
-            var workPos = focus - rot * Vector3.forward * (_cam.aspect < 1 ? 13f : 10f);
-            _cam.transform.SetPositionAndRotation(Vector3.Lerp(_lotCamPos, workPos, k), Quaternion.Slerp(_lotCamRot, rot, k));
+            var slot = _busy && _busyId != null ? FrontLot.Get(_busyId) : null;
+            if (slot != null)
+            {
+                var o = LotPaths.Left(slot.HeadingDeg); var f = LotPaths.Forward(slot.HeadingDeg);
+                _patrolCam.SetWork(_world.TransformPoint(Shapes.V(LotPaths.Center(slot))), _world.TransformDirection(new Vector3(o.X, 0, o.Z)), _world.TransformDirection(new Vector3(f.X, 0, f.Z)), 1.9f);
+            }
+            else _patrolCam.ClearWork();
+            _patrolCam.Tick(Time.unscaledDeltaTime, _bootman.transform.position, working);
         }
 
         // ---------------------------------------------------------------- mini game: Red Door Beer Pong
