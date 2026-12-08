@@ -38,14 +38,17 @@ namespace Bootman.Game
         public static float ScreenShare(float height, float distance, float fovYDeg)
             => height / (2f * distance * Mathf.Tan(fovYDeg * .5f * Mathf.Deg2Rad));
 
-        static Vector3 LotCentre => new Vector3(0, 0, 1.5f);
+        /// <summary>The lot being patrolled; set by PatrolDirector when Bootman travels. Bounds and centre follow it.</summary>
+        public LotGeometry Geometry = LotGeometry.Front;
+        LotGeometry G => Geometry ?? LotGeometry.Front;
+        Vector3 LotCentre => new Vector3(G.Centre.X, 0, G.Centre.Z);
 
         void Refit()
         {
             _aspect = _cam.aspect;
             // Whole lot: pull back until the lot, entrance and cafe front fit between the stat bar and the vehicle sheet.
             var pitch = Quaternion.Euler(56, 0, 0);
-            var pts = new[] { new Vector3(FrontLot.MinX - .5f, 0, FrontLot.MinZ - 3f), new Vector3(FrontLot.MaxX + .5f, 0, FrontLot.MinZ - 3f), new Vector3(FrontLot.MinX - .5f, 4, FrontLot.MaxZ + 4.5f), new Vector3(FrontLot.MaxX + .5f, 4, FrontLot.MaxZ + 4.5f) };
+            var pts = new[] { new Vector3(G.MinX - .5f, 0, G.MinZ - 3f), new Vector3(G.MaxX + .5f, 0, G.MinZ - 3f), new Vector3(G.MinX - .5f, 4, G.MaxZ + 4.5f), new Vector3(G.MaxX + .5f, 4, G.MaxZ + 4.5f) };
             var keepPos = _cam.transform.position; var keepRot = _cam.transform.rotation;
             float lo = 10, hi = 200;
             for (int i = 0; i < 30; i++)
@@ -118,12 +121,12 @@ namespace Bootman.Game
         {
             // Keep the view on the property: the closer the zoom, the further the target may travel from the centre.
             float k = _fitDistance > 0 ? Mathf.Clamp01(1 - (_distance - MinDistance) / Mathf.Max(1, _fitDistance - MinDistance)) : 1;
-            float halfX = (FrontLot.MaxX - FrontLot.MinX) / 2 * k, halfZ = (FrontLot.MaxZ - FrontLot.MinZ + 6) / 2 * k;
+            float halfX = (G.MaxX - G.MinX) / 2 * k, halfZ = (G.MaxZ - G.MinZ + 6) / 2 * k;
             var c = LotCentre;
             return new Vector3(Mathf.Clamp(t.x, c.x - halfX, c.x + halfX), 0, Mathf.Clamp(t.z, c.z - halfZ, c.z + halfZ));
         }
 
-        static bool OnProperty(Vector3 p) => p.x > FrontLot.MinX + 1 && p.x < FrontLot.MaxX - 1 && p.z > FrontLot.MinZ - 4 && p.z < FrontLot.MaxZ - 1.5f;
+        bool OnProperty(Vector3 p) => p.x > G.MinX + 1 && p.x < G.MaxX - 1 && p.z > G.MinZ - 4 && p.z < G.MaxZ - 1.5f;
 
         /// <summary>Call every frame while patrolling.</summary>
         public void Tick(float dt, Vector3 bootman, bool working)

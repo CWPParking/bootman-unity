@@ -52,7 +52,7 @@ namespace Bootman.Game
             _store ??= BackendServices.CreateSaveStore();
             _world = new GameObject("World").transform; _world.SetParent(transform, false);
             SetupLighting();
-            LotView.Build(_world);
+            _lotRoot = LotScenes.Build(FrontLot.AreaId, _world);
             _carsRoot = new GameObject("Vehicles").transform; _carsRoot.SetParent(_world, false);
             _van = WorkVanView.Build(_world);
             _bootman = PersonView.Build(_world, PersonView.Look.Bootman);
@@ -69,9 +69,11 @@ namespace Bootman.Game
             _hud.ViewToggled += () => { if (_mode == Mode.Playing) _patrolCam?.ToggleOverview(); };
             _hud.BeerPongRequested += OpenBeerPong;
             _hud.DerbyRequested += OpenDerby;
+            _hud.TravelRequested += ShowTravelPicker;
 
             var loaded = _store.TryLoad(out var saved, out var note);
             _s = loaded ? saved : PatrolEngine.Fresh();
+            ShowLot(_s.Area);
             ShowLanding(loaded, note);
             if (_store is CloudBackedSaveStore cloud)
             {
@@ -85,6 +87,9 @@ namespace Bootman.Game
         public PatrolCommands Commands { get; private set; }
         public GameState State => _s;
         public bool Busy => _busy || _stow != null;
+        public bool Animating => _animating.Count > 0;
+        public Hud Hud => _hud;
+        public WorkVanView Van => _van;
         public bool OnLanding => _mode == Mode.Landing;
         public string Selected => _selected;
         public void TestBegin(bool fresh) => BeginPatrol(fresh);
@@ -105,6 +110,7 @@ namespace Bootman.Game
             return true;
         }
         public void TestUniform(string colour) { _s.Shop.Uniform = colour; ApplyUniform(); }
+        public bool TestTravel(string area) => TravelTo(area);
         public void TestUseStore(ISaveStore store) => _store = store;
         public BeerPongDirector TestOpenBeerPong() { OpenBeerPong(); return _mini as BeerPongDirector; }
         public BeerPongDirector BeerPong => _mini as BeerPongDirector;
@@ -165,11 +171,12 @@ namespace Bootman.Game
             {
                 StopAllCoroutines(); ClearPresentation();
                 _store.Delete(); _s = PatrolEngine.Fresh(); _savedRevision = -1;
+                ShowLot(_s.Area);
             }
             PatrolEngine.StartShift(_s);
             Save();
             _hud.HideLanding(); _hud.SetGameplayVisible(true); _menus.SetVisible(true); ApplyUniform();
-            _mode = Mode.Playing; _patrolCam ??= new PatrolCamera(_cam); _patrolCam.EnterPatrol(_bootman.transform.position);
+            _mode = Mode.Playing; _patrolCam ??= new PatrolCamera(_cam); _patrolCam.Geometry = _geo; _patrolCam.EnterPatrol(_bootman.transform.position);
             _hud.Toast(fresh ? "Shift started. Tap a car to inspect it." : "Welcome back. Your shift continues.");
         }
 
@@ -179,6 +186,7 @@ namespace Bootman.Game
             if (s == null || PatrolEngine.Validate(s) != null || _mini != null) return;
             StopAllCoroutines(); ClearPresentation();
             _s = s; _savedRevision = -1; _store.Save(_s);
+            ShowLot(_s.Area);
             ShowLanding(true, "Cloud save restored.");
         }
 
@@ -193,7 +201,7 @@ namespace Bootman.Game
 
         void PlaceBootmanAtVan()
         {
-            _bootman.transform.localPosition = Shapes.V(LotPaths.VanTrunkStand + new P2(1.2f, -.4f));
+            _bootman.transform.localPosition = Shapes.V(_geo.VanTrunkStand + new P2(1.2f, -.4f));
             _bootman.transform.localRotation = Quaternion.Euler(0, 200, 0);
         }
 
@@ -234,12 +242,81 @@ namespace Bootman.Game
             UpdateDrivers();
             if (!_busy && _stow == null) _bootman.Pose(0, 0, 0, 0, 0, Time.deltaTime);
             _van.ShowReady(Mathf.Clamp(PatrolEngine.Stats(_s).Ready + _awaitingPickup - _notYetStowed, 0, Rules.Capacity));
-            if (_mode == Mode.Playing) { UpdateHud(); UpdateChips(); _menus.Tick(); }
+            if (_mode == Mode.Playing) { UpdateHud(); UpdateChips(); _menus.Tick(); _hud.SetTravelAvailable(Commands.LotRows().Count(r => r.unlocked) > 1); }
         }
         PatrolCamera _patrolCam;
         float _upgradeTimer;
         /// <summary>Real wall-clock time for upgrade and energy-drink timers (never the pausable game clock).</summary>
         GameMenus _menus;
+
+        // ---------------------------------------------------------------- lots and travel
+
+        LotGeometry _geo = LotGeometry.Front; Transform _lotRoot; string _shownArea = FrontLot.AreaId;
+        public LotGeometry Geometry => _geo;
+        public string ShownArea => _shownArea;
+        bool ArrivalHere => string.IsNullOrEmpty(_s.Arrival.Area) || _s.Arrival.Area == _s.Area;
+
+        /// <summary>Builds the 3D view of a lot (destroying the previous one) and moves the hatchback, Bootman and the
+        /// camera limits there. Car and driver views are rebuilt from the state by SyncCars/UpdateDrivers.</summary>
+        void ShowLot(string area)
+        {
+            area = string.IsNullOrEmpty(area) ? FrontLot.AreaId : area;
+            _geo = LotGeometry.For(area);
+            if (_lotRoot == null || area != _shownArea)
+            {
+                if (_lotRoot != null) Destroy(_lotRoot.gameObject);
+                _lotRoot = LotScenes.Build(area, _world);
+            }
+            _shownArea = area;
+            _van.PlaceAt(_geo);
+            if (_patrolCam != null) _patrolCam.Geometry = _geo;
+            ClearPresentation();
+        }
+
+        /// <summary>Why Bootman can't drive off right now, or null.</summary>
+        string TravelBlockedReason()
+        {
+            if (_mode != Mode.Playing || _mini != null) return "Not on patrol.";
+            if (_busy || _stow != null) return "Finish the job in hand first.";
+            if (_animating.Count > 0) return "Wait for the cars to finish moving.";
+            if (_s.Arrival.Active && ArrivalHere) return "A car is pulling in.";
+            return null;
+        }
+
+        void ShowTravelPicker()
+        {
+            if (Blocked) return;
+            var blocked = TravelBlockedReason();
+            if (blocked != null) { _hud.Toast(blocked, Hud.Cream, 2.5f); return; }
+            var buttons = new List<SheetButton>();
+            foreach (var (area, unlocked, here) in Commands.LotRows())
+            {
+                if (here || !unlocked) continue;
+                var id = area.Id;
+                buttons.Add(new SheetButton { Label = area.Name.ToUpperInvariant(), Style = ButtonStyle.Primary, OnClick = () => { _hud.HideOverlay(); TravelTo(id); } });
+            }
+            buttons.Add(new SheetButton { Label = "STAY HERE", Style = ButtonStyle.Secondary, OnClick = _hud.HideOverlay });
+            var hereDef = Areas.Get(_s.Area);
+            _hud.ShowChoices("Drive to another lot", buttons.Count > 1
+                ? $"You're at the {hereDef?.Name ?? _s.Area}. Waiting drivers stay put until you come back."
+                : "Unlock another lot in the shop first.", buttons.ToArray());
+        }
+
+        /// <summary>Drives Bootman to another unlocked lot (the rules decide arrivals); false when blocked or refused.</summary>
+        public bool TravelTo(string area)
+        {
+            if (TravelBlockedReason() != null || Blocked) return false;
+            var r = Commands.VisitLot(area);
+            if (!r.Changed) { if (r.Reason == "locked") _hud.Toast("That lot isn't unlocked yet.", Hud.Cream, 2.5f); return false; }
+            _selected = null; _selectRing.SetActive(false); _hud.HideSheet();
+            ShowLot(_s.Area);
+            _patrolCam?.EnterPatrol(_bootman.transform.position);
+            foreach (var id in r.Arrivals ?? new List<string>()) { var j = _s.Job(id); if (j != null) _refillDriveIn.Add(j.Vehicle.Serial); }
+            _refillStagger = 0;
+            _hud.Toast($"Arrived at the {Areas.Get(area)?.Detail ?? area}.", Hud.Cream, 3f);
+            return true;
+        }
+
         /// <summary>Bootman wears the shirt colour bought in the shop (navy by default; cap and polo change together).</summary>
         void ApplyUniform() { if (_bootman != null && _s != null) _bootman.SetUniform(_s.Shop?.Uniform ?? "navy"); }
         /// <summary>A modal is up (sheet overlay or menu screen): no taps, camera gestures or patrol tick.</summary>
@@ -253,14 +330,14 @@ namespace Bootman.Game
         void UpdateWorkCamera()
         {
             bool working = _busy || _stow != null;
-            var slot = _busy && _busyId != null ? FrontLot.Get(_busyId) : null;
+            var slot = _busy && _busyId != null ? Lots.Get(_busyId) : null;
             if (slot != null)
             {
                 var o = LotPaths.Left(slot.HeadingDeg); var f = LotPaths.Forward(slot.HeadingDeg);
                 _patrolCam.SetWork(_world.TransformPoint(Shapes.V(LotPaths.Center(slot))), _world.TransformDirection(new Vector3(o.X, 0, o.Z)), _world.TransformDirection(new Vector3(f.X, 0, f.Z)), 1.9f);
             }
             else _patrolCam.ClearWork();
-            var sel = _selected != null ? FrontLot.Get(_selected) : null;
+            var sel = _selected != null ? Lots.Get(_selected) : null;
             _patrolCam.SetSelection(sel != null ? _world.TransformPoint(Shapes.V(LotPaths.Center(sel))) : (Vector3?)null);
             _patrolCam.Tick(Time.unscaledDeltaTime, _bootman.transform.position, working);
         }
@@ -328,11 +405,11 @@ namespace Bootman.Game
         void SyncCars()
         {
             var live = new HashSet<int>();
-            foreach (var job in _s.JobsIn(FrontLot.AreaId))
+            foreach (var job in _s.JobsIn(_s.Area))
             {
                 if (job.Status == JobStatus.Vacant) continue;
                 live.Add(job.Vehicle.Serial);
-                var slot = FrontLot.Get(job.SlotId);
+                var slot = Lots.Get(job.SlotId);
                 bool isNew = !_cars.ContainsKey(job.Vehicle.Serial);
                 var view = EnsureCar(job.Vehicle, job.SlotId);
                 if (isNew && _mode == Mode.Playing && _refillDriveIn.Remove(job.Vehicle.Serial)) { StartCoroutine(DriveIn(view, slot, _refillStagger)); _refillStagger += .7f; continue; }
@@ -340,9 +417,9 @@ namespace Bootman.Game
                 view.Place(LotPaths.Center(slot), slot.HeadingDeg);
                 view.SetClamps(job.Status == JobStatus.Booted, job.Status == JobStatus.Booted);
             }
-            if (_s.Arrival.Active)
+            if (_s.Arrival.Active && ArrivalHere)
             {
-                var a = _s.Arrival; var slot = FrontLot.Get(a.SlotId); live.Add(a.Vehicle.Serial);
+                var a = _s.Arrival; var slot = Lots.Get(a.SlotId); live.Add(a.Vehicle.Serial);
                 var view = EnsureCar(a.Vehicle, a.SlotId); view.SetClamps(false, false);
                 var path = LotPaths.DriveIn(slot);
                 float t = Mathf.SmoothStep(0, 1, a.Elapsed / Rules.DriveInSeconds);
@@ -396,17 +473,16 @@ namespace Bootman.Game
 
         void UpdateDrivers()
         {
-            foreach (var job in _s.JobsIn(FrontLot.AreaId))
+            foreach (var job in _s.JobsIn(_s.Area))
             {
                 bool wants = job.Status == JobStatus.Booted && job.Wait <= 0 && job.Customer.Present;
                 if (wants && !_drivers.ContainsKey(job.SlotId))
                 {
-                    var slot = FrontLot.Get(job.SlotId);
-                    var door = new P2(-.8f, FrontLot.MaxZ + 2.5f);
+                    var slot = Lots.Get(job.SlotId);
+                    var door = _geo.DriverDoor;
                     var shirts = new[] { "#7a4b8c", "#b5523b", "#3a7d6b", "#c99a2e", "#4f6fae", "#8c3b52" };
                     var v = PersonView.Build(_world, PersonView.Look.Driver, Mats.Hex(shirts[job.Customer.Number % shirts.Length]));
-                    var path = new List<P2> { door, new P2(door.X, LotPaths.WalkT) };
-                    path.AddRange(LotPaths.Walk(new P2(door.X, LotPaths.WalkT), LotPaths.DriverWaitPoint(slot, job.Vehicle.Type)).Skip(1));
+                    var path = _geo.DriverWalk(LotPaths.DriverWaitPoint(slot, job.Vehicle.Type));
                     v.transform.localPosition = Shapes.V(door);
                     _drivers[job.SlotId] = new Driver { View = v, Path = path, T = 0, Serial = job.Vehicle.Serial };
                 }
@@ -455,7 +531,7 @@ namespace Bootman.Game
             var st = PatrolEngine.Stats(_s);
             _hud.SetStats(_s.Credits, st.Ready, _s.Paid, _s.Level, _s.Remaining);
 
-            if (_s.Arrival.Active) _hud.SetFooter("A car is pulling in…", null, null);
+            if (_s.Arrival.Active && ArrivalHere) _hud.SetFooter("A car is pulling in…", null, null);
             else if (PatrolEngine.CanStartPatrolRound(_s) && !_busy) _hud.SetFooter(null, "NEXT PATROL ROUND", StartPatrolRound);
             else if (PatrolEngine.TrafficEligible(_s)) _hud.SetFooter($"Next car in {Mathf.CeilToInt(PatrolEngine.SecondsUntilArrival(_s))}s", null, null);
             else if (st.Calls > 0) _hud.SetFooter($"{st.Calls} removal call{(st.Calls == 1 ? "" : "s")} waiting", null, null);
@@ -463,7 +539,7 @@ namespace Bootman.Game
 
             var job = _selected != null ? _s.Job(_selected) : null;
             if (job == null || job.Status == JobStatus.Vacant) { if (_selected != null && !_busy) _selected = null; _hud.HideSheet(); _selectRing.SetActive(false); return; }
-            var slot = FrontLot.Get(job.SlotId);
+            var slot = Lots.Get(job.SlotId);
             _selectRing.SetActive(true);
             _selectRing.transform.localPosition = new Vector3(slot.X, .03f, slot.Z);
             var dims = VehicleDims.For(job.Vehicle.Type);
@@ -569,7 +645,7 @@ namespace Bootman.Game
         void UpdateChips()
         {
             var chips = new List<(Vector2, string, Color)>();
-            foreach (var job in _s.JobsIn(FrontLot.AreaId))
+            foreach (var job in _s.JobsIn(_s.Area))
             {
                 if (job.Status == JobStatus.Vacant || !_cars.TryGetValue(job.Vehicle.Serial, out var view) || !view) continue;
                 if (_animating.Contains(job.Vehicle.Serial) && _busyId != job.SlotId) continue;
@@ -652,9 +728,9 @@ namespace Bootman.Game
         IEnumerator CrashRoutine(string id, Vehicle vehicle, bool alreadyCrashed)
         {
             _busy = true; _busyId = id; CancelStow();
-            var slot = FrontLot.Get(id);
+            var slot = Lots.Get(id);
             var stand = LotPaths.KneelPoint(slot, vehicle.Type, true);
-            var path = LotPaths.Walk(BootmanPos, stand); float approach = CrashTimelines.ApproachSeconds(LotPaths.Length(path));
+            var path = _geo.Walk(BootmanPos, stand); float approach = CrashTimelines.ApproachSeconds(LotPaths.Length(path));
             var toCar = LotPaths.Left(slot.HeadingDeg) * -1f; string stage = null;
             for (float t = 0; ; t += Time.deltaTime)
             {
@@ -697,10 +773,10 @@ namespace Bootman.Game
         IEnumerator InstallRoutine(string id, Vehicle vehicle, SpeedProfile speed)
         {
             _busy = true; _busyId = id; CancelStow(); _awaitingPickup = 2;
-            var slot = FrontLot.Get(id); var view = EnsureCar(vehicle, id); _animating.Add(vehicle.Serial);
+            var slot = Lots.Get(id); var view = EnsureCar(vehicle, id); _animating.Add(vehicle.Serial);
             view.Place(LotPaths.Center(slot), slot.HeadingDeg); view.SetClamps(false, false);
-            var van = LotPaths.VanTrunkStand; var front = LotPaths.KneelPoint(slot, vehicle.Type, true); var rear = LotPaths.KneelPoint(slot, vehicle.Type, false);
-            var pVan = LotPaths.Walk(BootmanPos, van); var pCar = LotPaths.Walk(van, front); var pRear = LotPaths.Walk(front, rear);
+            var van = _geo.VanTrunkStand; var front = LotPaths.KneelPoint(slot, vehicle.Type, true); var rear = LotPaths.KneelPoint(slot, vehicle.Type, false);
+            var pVan = _geo.Walk(BootmanPos, van); var pCar = _geo.Walk(van, front); var pRear = _geo.Walk(front, rear);
             // Source timing structure (installation.js) with walking legs at a steady 3.3 m/s for this larger lot.
             var timing = new WorkTiming { WalkVan = Mathf.Max(.6f, LotPaths.Length(pVan) / WalkMps), WalkCar = Mathf.Max(1.1f, LotPaths.Length(pCar) / WalkMps), RearWalk = Mathf.Max(1.05f, LotPaths.Length(pRear) / WalkMps), WalkSpeed = 1, WorkSpeed = 1 };
             timing = ShopRules.Apply(timing, speed); // shoes, toolkit, gloves and the energy boost shorten the job
@@ -733,12 +809,12 @@ namespace Bootman.Game
         IEnumerator RemovalRoutine(string id, Vehicle vehicle, SpeedProfile speed)
         {
             _busy = true; _busyId = id; CancelStow(); _notYetStowed = 2;
-            var slot = FrontLot.Get(id); var view = EnsureCar(vehicle, id); _animating.Add(vehicle.Serial);
+            var slot = Lots.Get(id); var view = EnsureCar(vehicle, id); _animating.Add(vehicle.Serial);
             view.Place(LotPaths.Center(slot), slot.HeadingDeg); view.SetClamps(true, true);
             var front = LotPaths.KneelPoint(slot, vehicle.Type, true); var rear = LotPaths.KneelPoint(slot, vehicle.Type, false);
             var toCar = LotPaths.Left(slot.HeadingDeg) * -1f;
             // Presentation-only approach walk (the removal timeline itself starts at the front tyre).
-            var approach = LotPaths.Walk(BootmanPos, front); float aDur = Mathf.Max(.3f, LotPaths.Length(approach) / (WalkMps * (float)speed.WalkSpeed));
+            var approach = _geo.Walk(BootmanPos, front); float aDur = Mathf.Max(.3f, LotPaths.Length(approach) / (WalkMps * (float)speed.WalkSpeed));
             for (float t = 0; t < aDur; t += Time.deltaTime)
             {
                 var p = LotPaths.Sample(approach, t / aDur, out var d); MoveBootman(p, d, WalkMps, 0, 0, 0, 0); yield return null;
@@ -767,12 +843,12 @@ namespace Bootman.Game
 
         IEnumerator StowRoutine()
         {
-            var path = LotPaths.Walk(BootmanPos, LotPaths.VanTrunkStand); float dur = Mathf.Max(.3f, LotPaths.Length(path) / WalkMps);
+            var path = _geo.Walk(BootmanPos, _geo.VanTrunkStand); float dur = Mathf.Max(.3f, LotPaths.Length(path) / WalkMps);
             for (float t = 0; t < dur; t += Time.deltaTime)
             {
                 var p = LotPaths.Sample(path, t / dur, out var d); MoveBootman(p, d, WalkMps, 0, 0, 1, 0); HoldClamps(2); yield return null;
             }
-            for (float t = 0; t < .9f; t += Time.deltaTime) { MoveBootman(LotPaths.VanTrunkStand, new P2(0, 1), 0, 0, 0, 0, Mathf.Sin(t / .9f * Mathf.PI)); yield return null; }
+            for (float t = 0; t < .9f; t += Time.deltaTime) { MoveBootman(_geo.VanTrunkStand, new P2(0, 1), 0, 0, 0, 0, Mathf.Sin(t / .9f * Mathf.PI)); yield return null; }
             DropHandClamps(); _notYetStowed = 0; _stow = null;
         }
     }

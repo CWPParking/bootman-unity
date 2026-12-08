@@ -76,13 +76,19 @@ namespace Bootman.Game
     {
         readonly GameObject[] _rack = new GameObject[Rules.Capacity];
 
+        /// <summary>Parks the hatchback at a lot's van spot (Bootman drives it between lots).</summary>
+        public void PlaceAt(LotGeometry g)
+        {
+            transform.localPosition = new Vector3(g.VanX, 0, g.VanZ);
+            transform.localEulerAngles = new Vector3(0, g.VanHeading, 0);
+        }
+
         public static WorkVanView Build(Transform parent)
         {
             var go = new GameObject("BootmanHatchback");
             go.transform.SetParent(parent, false);
-            go.transform.localPosition = new Vector3(FrontLot.VanX, 0, FrontLot.VanZ);
-            go.transform.localEulerAngles = new Vector3(0, FrontLot.VanHeading, 0);
             var view = go.AddComponent<WorkVanView>();
+            view.PlaceAt(LotGeometry.Front);
             var car = VehicleView.Build(go.transform, new Vehicle { Serial = 0, CaseId = "paid", ColorIndex = 4, Type = "hatch" }, "van");
             Destroy(car.GetComponent<BoxCollider>());
             var d = car.Dims;

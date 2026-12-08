@@ -41,8 +41,8 @@ namespace Bootman.Game
         public event Action<Vector2> WorldDragged; public event Action<float> WorldZoomed; public event Action ViewToggled;
         readonly Dictionary<int, Vector3> _pointers = new Dictionary<int, Vector3>(); bool _dragging; float _pinch;
         float PinchSpan() { Vector3 a = default, b = default; int i = 0; foreach (var p in _pointers.Values) { if (i == 0) a = p; else if (i == 1) b = p; i++; } return i >= 2 ? (a - b).magnitude : 0; }
-        public event Action BeerPongRequested, DerbyRequested;
-        Button _pongButton, _derbyButton, _viewButton;
+        public event Action BeerPongRequested, DerbyRequested, TravelRequested;
+        Button _pongButton, _derbyButton, _viewButton, _travelButton;
 
         public static Hud Create(Transform parent)
         {
@@ -138,6 +138,11 @@ namespace Bootman.Game
             _viewButton.name = "toggle-view";
             S(_viewButton, s => { s.position = Position.Absolute; s.right = 8; s.top = 100; s.fontSize = 12; s.minHeight = 34; Pad(s, 5, 10); s.marginTop = 0; });
             _root.Add(_viewButton);
+            // Drive to another lot (only lots unlocked in the shop are offered)
+            _travelButton = MakeButton(new SheetButton { Label = "TRAVEL", Style = ButtonStyle.Secondary, OnClick = () => TravelRequested?.Invoke() });
+            _travelButton.name = "open-travel";
+            S(_travelButton, s => { s.position = Position.Absolute; s.right = 8; s.top = 142; s.fontSize = 12; s.minHeight = 34; Pad(s, 5, 10); s.marginTop = 0; });
+            _root.Add(_travelButton);
 
             _toastBox = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.top = 92; s.left = 0; s.right = 0; s.alignItems = Align.Center; });
             _root.Add(_toastBox);
@@ -308,20 +313,26 @@ namespace Bootman.Game
         public bool LandingVisible => _landing != null;
 
         public void ShowOverlay(string title, string body, SheetButton primary, SheetButton secondary = null)
+            => ShowChoices(title, body, secondary == null ? new[] { primary } : new[] { primary, secondary });
+
+        /// <summary>A modal card with any number of buttons (lot picker).</summary>
+        public void ShowChoices(string title, string body, params SheetButton[] buttons)
         {
             HideOverlay();
             _overlay = S(new VisualElement(), s => { s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0; s.justifyContent = Justify.Center; s.alignItems = Align.Center; s.backgroundColor = new Color(0, 0, 0, .45f); });
             var card = S(new VisualElement(), s => { s.backgroundColor = Navy; Radius(s, 18); Pad(s, 16, 18); s.maxWidth = 460; s.marginLeft = 16; s.marginRight = 16; Border(s, 1, Teal); });
             card.Add(L(title, 22, Gold, true)); card.Add(S(L(body, 14, Cream), s => s.marginTop = 6));
-            card.Add(MakeButton(primary)); if (secondary != null) card.Add(MakeButton(secondary));
+            foreach (var b in buttons) if (b != null) card.Add(MakeButton(b));
             _overlay.Add(card); _root.Add(_overlay);
         }
         public void HideOverlay() { _overlay?.RemoveFromHierarchy(); _overlay = null; }
         public bool OverlayVisible => _overlay != null;
+        /// <summary>The TRAVEL button is shown once a second lot is unlocked.</summary>
+        public void SetTravelAvailable(bool on) { if (_travelButton != null) _travelButton.style.visibility = on ? Visibility.Visible : Visibility.Hidden; }
 
         public void SetGameplayVisible(bool on)
         {
-            foreach (var e in new VisualElement[] { _chips, _footer, _pongButton, _derbyButton, _viewButton }) e.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+            foreach (var e in new VisualElement[] { _chips, _footer, _pongButton, _derbyButton, _viewButton, _travelButton }) e.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             if (!on) HideSheet();
         }
     }
