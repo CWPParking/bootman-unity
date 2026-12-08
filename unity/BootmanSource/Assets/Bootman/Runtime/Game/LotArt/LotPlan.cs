@@ -95,12 +95,14 @@ namespace Bootman.Game.LotArt
                 DriveL = -8.6f, DriveR = 8.6f, DriveB = -14f, DriveT = 10.5f,
                 VanX = -11.9f, VanZ = -12.6f, DoorX = 0f, DoorZ = 22.5f, StencilZ = new[] { 4f, -8f }, TopStencils = false, TopRowZ = 13f,
             };
-            int[] top = { 5, 12, 19, 1, 7, 14, 2, 4 };
-            string[] topZone = { "reserved", "reserved", "reserved", "accessible", "accessible", "accessible", "delivery", "delivery30" };
+            int[] top = { 5, 12, 20, 1, 7, 14, 2, 4 };
+            string[] topZone = { "reserved", "reserved", "paid", "accessible", "accessible", "accessible", "delivery", "delivery30" };
             for (int i = 0; i < 8; i++) Add(p, top[i], topZone[i], (i - 3.5f) * 2.9f, 16.8f, 0f, 2.9f);
             float[] rows = { 5.5f, 2.5f, -.5f, -3.5f, -6.5f, -9.5f };
-            int[] left = { 3, 8, 11, 15, 17, 20 }, right = { 6, 9, 13, 16, 18 };
-            for (int r = 0; r < 6; r++) Add(p, left[r], left[r] == 8 || left[r] == 17 ? "double" : "paid", -2.75f, rows[r], 90);
+            // Bays 17, 18 and 19 are neighbours at the south end of the west column: the limo parks across all three
+            // (centre -2.75, -6.5, nose north).
+            int[] left = { 3, 8, 11, 17, 18, 19 }, right = { 6, 9, 13, 16, 15 };
+            for (int r = 0; r < 6; r++) Add(p, left[r], left[r] == 8 || left[r] == 17 ? "double" : left[r] == 19 ? "reserved" : "paid", -2.75f, rows[r], 90);
             for (int r = 0; r < 5; r++) Add(p, right[r], "paid", 2.75f, rows[r], 270);
             p.Bays.Add(new BayPlan { SlotId = "service-10", Bay = 10, Zone = "fire", X = 12.3f, Z = -2f, Heading = 0f, FireLane = true });
             p.Islands.Add(new IslandPlan { Kind = "hatch", MinX = .06f, MaxX = 5.4f, MinZ = -11f, MaxZ = -8f });
