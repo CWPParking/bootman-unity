@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) { return request.auth != null && request.auth.uid == uid; }
+    match /players/{uid} {
+      allow read: if owner(uid);
+      allow write: if false;
+      match /{privateDocument=**} {
+        allow read: if owner(uid);
+        allow write: if false;
+      }
+    }
+    match /leaderboards/{boardId}/entries/{uid} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /gameConfig/{document} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -1,0 +1,97 @@
+using System.Collections;
+using System.IO;
+using System.Linq;
+using Bootman.Domain;
+using Bootman.Game;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+namespace Bootman.Tests
+{
+    /// <summary>
+    /// Plays one complete front-lot job in the real scene: landing → inspect → install two driver-side boots →
+    /// removal call → collect 7.5 → both boots back in the trunk. Saves screenshots to TestResults/Screenshots.
+    /// Uses a temporary save folder so the player's own save is untouched.
+    /// </summary>
+    public class FrontLotSmokeTests
+    {
+        static string ShotDir => Path.Combine(Directory.GetCurrentDirectory(), "TestResults", "Screenshots");
+
+        static IEnumerator Shot(string name)
+        {
+            yield return new WaitForEndOfFrame();
+            Directory.CreateDirectory(ShotDir);
+            var tex = ScreenCapture.CaptureScreenshotAsTexture();
+            if (tex != null) { File.WriteAllBytes(Path.Combine(ShotDir, name + ".png"), tex.EncodeToPNG()); Object.Destroy(tex); }
+        }
+
+        static IEnumerator WaitFor(System.Func<bool> cond, float timeout)
+        {
+            for (float t = 0; t < timeout && !cond(); t += Time.deltaTime) yield return null;
+            Assert.IsTrue(cond(), "timed out");
+        }
+
+        [UnityTest]
+        public IEnumerator FullJobPlaysThroughWithTwoDriverSideBootsAndOnePayment()
+        {
+            var tmp = Path.Combine(Application.temporaryCachePath, "smoke-save");
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            var store = new LocalSaveStore(tmp);
+
+            SceneManager.LoadScene("FrontLot");
+            yield return null;
+            var d = Object.FindFirstObjectByType<PatrolDirector>();
+            Assert.IsNotNull(d, "FrontLot scene contains the PatrolDirector");
+            d.TestUseStore(store);
+            yield return new WaitForSeconds(1f);
+            Assert.IsTrue(d.OnLanding, "landing screen appears before gameplay");
+            yield return Shot("01-landing");
+
+            d.TestBegin(true);
+            yield return new WaitForSeconds(1f);
+            yield return Shot("02-front-lot");
+            var s = d.State;
+            Assert.AreEqual(300, s.Credits);
+
+            var legal = s.Jobs.First(j => j.Status == JobStatus.Parked && !PatrolEngine.Profile(j).Eligible).SlotId;
+            d.TestInspect(legal);
+            yield return null;
+            d.TestInstall(legal);
+            Assert.AreEqual(JobStatus.Parked, s.Job(legal).Status, "legal car cannot be booted");
+
+            var id = s.Jobs.First(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible && !FrontLot.Get(j.SlotId).InFireLane).SlotId;
+            d.TestInspect(id);
+            yield return new WaitForSeconds(.5f);
+            yield return Shot("03-inspection");
+            d.TestInstall(id);
+            Assert.AreEqual(JobStatus.Booted, s.Job(id).Status);
+            Assert.AreEqual(6, PatrolEngine.Stats(s).Ready);
+            yield return new WaitForSeconds(5f);
+            yield return Shot("04-installing");
+            yield return WaitFor(() => !d.Busy, 40f);
+            Assert.AreEqual(2, d.VisibleClampsOn(id), "exactly two clamps on the car");
+            yield return Shot("05-booted");
+
+            yield return WaitFor(() => s.Job(id).Wait <= 0 && s.Job(id).Customer.Present, 20f);
+            if (s.Job(id).Customer.NeedsGreeting) d.TestGreet(id);
+            yield return new WaitForSeconds(4f);
+            yield return Shot("06-driver-ready");
+            d.TestCollect(id);
+            Assert.AreEqual(375, s.Credits, "one 7.5 payment");
+            d.TestCollect(id);
+            Assert.AreEqual(375, s.Credits, "no second payment");
+            yield return new WaitForSeconds(3f);
+            yield return Shot("07-removing");
+            yield return WaitFor(() => !d.Busy, 40f);
+            Assert.AreEqual(8, PatrolEngine.Stats(s).Ready);
+            yield return Shot("08-done");
+
+            Assert.IsTrue(store.TryLoad(out var reloaded, out _), "save reloads");
+            Assert.AreEqual(375, reloaded.Credits);
+            Assert.AreEqual(1, reloaded.Paid);
+            Assert.AreEqual(1, Object.FindObjectsByType<PersonView>(FindObjectsSortMode.None).Count(p => p.name == "Bootman"), "one Bootman");
+        }
+    }
+}

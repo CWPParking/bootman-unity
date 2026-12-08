@@ -1,0 +1,593 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using Bootman.Domain;
+using UnityEngine;
+
+namespace Bootman.Game
+{
+    /// <summary>
+    /// Front-lot patrol prototype: landing screen, lot, inspection, two driver-side boots, removal call, one atomic
+    /// payment and removal of both boots. Every rule change goes through PatrolEngine first (committed + saved), then
+    /// this class plays the animation as presentation. Closing the app mid-animation never loses or duplicates money
+    /// or boots: the reloaded save already holds the committed result.
+    /// </summary>
+    public class PatrolDirector : MonoBehaviour
+    {
+        enum Mode { Landing, Playing }
+
+        const float WalkMps = 3.3f;           // installation.js uses distance / 3.3 for its walking legs
+        const float DriverWalkMps = 1.5f;
+
+        Mode _mode = Mode.Landing;
+        GameState _s; IRandom _rng; ISaveStore _store; Hud _hud; Camera _cam;
+        Transform _world, _carsRoot; PersonView _bootman; WorkVanView _van; GameObject _selectRing;
+        readonly Dictionary<int, VehicleView> _cars = new Dictionary<int, VehicleView>();
+        readonly HashSet<int> _animating = new HashSet<int>();      // serials driven by a coroutine (install/removal/departure/arrival)
+        readonly Dictionary<string, Driver> _drivers = new Dictionary<string, Driver>();
+        string _selected; bool _busy; long _savedRevision = -1; float _saveTimer; float _orbit;
+        int _awaitingPickup, _notYetStowed; Coroutine _stow; readonly List<GameObject> _handClamps = new List<GameObject>();
+
+        class Driver { public PersonView View; public List<P2> Path; public float T; public int Serial; }
+
+        public static PatrolDirector Boot()
+        {
+            var existing = FindFirstObjectByType<PatrolDirector>();
+            if (existing != null) return existing;
+            return new GameObject("BootmanGame").AddComponent<PatrolDirector>();
+        }
+
+        void Start()
+        {
+            Application.targetFrameRate = 60;
+            _rng = new SystemRandom();
+            _store ??= new LocalSaveStore();
+            _world = new GameObject("World").transform; _world.SetParent(transform, false);
+            SetupLighting();
+            LotView.Build(_world);
+            _carsRoot = new GameObject("Vehicles").transform; _carsRoot.SetParent(_world, false);
+            _van = WorkVanView.Build(_world);
+            _bootman = PersonView.Build(_world, PersonView.Look.Bootman);
+            PlaceBootmanAtVan();
+            _selectRing = Shapes.Cyl("SelectionRing", _world, new Vector3(0, .02f, 0), 1, .02f, Mats.Get(new Color(.2f, .95f, .85f), .2f, false, true));
+            _selectRing.SetActive(false);
+            SetupCamera();
+            _hud = Hud.Create(transform);
+            _hud.WorldTapped += OnWorldTapped;
+
+            var loaded = _store.TryLoad(out var saved, out var note);
+            _s = loaded ? saved : PatrolEngine.Fresh();
+            ShowLanding(loaded, note);
+        }
+
+        // ---------------------------------------------------------------- automation hooks (Play Mode smoke tests)
+        public GameState State => _s;
+        public bool Busy => _busy || _stow != null;
+        public bool OnLanding => _mode == Mode.Landing;
+        public string Selected => _selected;
+        public void TestBegin(bool fresh) => BeginPatrol(fresh);
+        public void TestSelect(string id) => _selected = id;
+        public void TestInspect(string id) { _selected = id; DoInspect(id); }
+        public void TestInstall(string id) { _selected = id; DoInstall(id); }
+        public void TestGreet(string id) => DoGreet(id, null);
+        public void TestCollect(string id) { _selected = id; DoCollect(id); }
+        public void TestUseStore(ISaveStore store) => _store = store;
+        public int VisibleClampsOn(string id)
+        {
+            var job = _s.Job(id); if (job == null || !_cars.TryGetValue(job.Vehicle.Serial, out var v) || !v) return 0;
+            return v.GetComponentsInChildren<Transform>().Count(t => t.name == "WheelClamp");
+        }
+
+        // ---------------------------------------------------------------- setup
+
+        void SetupLighting()
+        {
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.transform.SetParent(_world, false);
+            sun.type = LightType.Directional; sun.color = new Color(1f, .91f, .78f); sun.intensity = 1.25f; sun.shadows = LightShadows.Soft;
+            sun.transform.rotation = Quaternion.Euler(48, -35, 0);
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(.62f, .70f, .82f);
+            RenderSettings.ambientEquatorColor = new Color(.55f, .52f, .48f);
+            RenderSettings.ambientGroundColor = new Color(.25f, .24f, .22f);
+        }
+
+        void SetupCamera()
+        {
+            _cam = Camera.main;
+            if (_cam == null) { var go = new GameObject("Main Camera") { tag = "MainCamera" }; _cam = go.AddComponent<Camera>(); go.AddComponent<AudioListener>(); }
+            _cam.fieldOfView = 40; _cam.nearClipPlane = .3f; _cam.farClipPlane = 300;
+            _cam.clearFlags = CameraClearFlags.SolidColor; _cam.backgroundColor = new Color(.47f, .62f, .72f);
+        }
+
+        void FitPatrolCamera()
+        {
+            // Look north over the lot at a fixed pitch and pull back until the whole lot, entrance and cafe front fit,
+            // leaving room for the stat bar (top) and the vehicle sheet (bottom).
+            var pitch = Quaternion.Euler(56, 0, 0);
+            var target = new Vector3(0, 0, 1.5f);
+            var pts = new[] { new Vector3(FrontLot.MinX - .5f, 0, FrontLot.MinZ - 3f), new Vector3(FrontLot.MaxX + .5f, 0, FrontLot.MinZ - 3f), new Vector3(FrontLot.MinX - .5f, 4, FrontLot.MaxZ + 4.5f), new Vector3(FrontLot.MaxX + .5f, 4, FrontLot.MaxZ + 4.5f) };
+            float lo = 10, hi = 200;
+            for (int i = 0; i < 30; i++)
+            {
+                float d = (lo + hi) / 2;
+                _cam.transform.SetPositionAndRotation(target - pitch * Vector3.forward * d, pitch);
+                bool fits = pts.All(p => { var v = _cam.WorldToViewportPoint(p); return v.z > 0 && v.x > .02f && v.x < .98f && v.y > .16f && v.y < .86f; });
+                if (fits) hi = d; else lo = d;
+            }
+            _cam.transform.SetPositionAndRotation(target - pitch * Vector3.forward * hi, pitch);
+        }
+
+        void OrbitLandingCamera()
+        {
+            _orbit += Time.deltaTime * 6f;
+            var rot = Quaternion.Euler(38, -25 + Mathf.Sin(_orbit * Mathf.Deg2Rad) * 25, 0);
+            var target = new Vector3(-4, 1, -6);
+            _cam.transform.SetPositionAndRotation(target - rot * Vector3.forward * 24, rot);
+        }
+
+        // ---------------------------------------------------------------- landing / flow
+
+        void ShowLanding(bool hasSave, string note)
+        {
+            _mode = Mode.Landing; _selected = null; _hud.SetGameplayVisible(false);
+            var st = PatrolEngine.Stats(_s);
+            string summary = hasSave
+                ? $"Level {_s.Level} · {Rules.FormatCredits(_s.Credits)} credits · {_s.Paid} paid collections · {st.Ready} boots in the trunk"
+                : $"Level 1 · {Rules.FormatCredits(Rules.StartingCredits)} credits · {Rules.Capacity} boots in the trunk";
+            _hud.ShowLanding(hasSave, summary, note, () => BeginPatrol(false), () => BeginPatrol(true));
+        }
+
+        void BeginPatrol(bool fresh)
+        {
+            if (fresh)
+            {
+                StopAllCoroutines(); ClearPresentation();
+                _store.Delete(); _s = PatrolEngine.Fresh(); _savedRevision = -1;
+            }
+            PatrolEngine.StartShift(_s);
+            Save();
+            _hud.HideLanding(); _hud.SetGameplayVisible(true);
+            _mode = Mode.Playing; FitPatrolCamera();
+            _hud.Toast(fresh ? "Shift started. Tap a car to inspect it." : "Welcome back. Your shift continues.");
+        }
+
+        void ClearPresentation()
+        {
+            foreach (var v in _cars.Values) if (v) Destroy(v.gameObject);
+            _cars.Clear(); _animating.Clear();
+            foreach (var d in _drivers.Values) if (d.View) Destroy(d.View.gameObject);
+            _drivers.Clear(); DropHandClamps(); _busy = false; _awaitingPickup = _notYetStowed = 0; _stow = null;
+            PlaceBootmanAtVan();
+        }
+
+        void PlaceBootmanAtVan()
+        {
+            _bootman.transform.localPosition = Shapes.V(LotPaths.VanTrunkStand + new P2(1.2f, -.4f));
+            _bootman.transform.localRotation = Quaternion.Euler(0, 200, 0);
+        }
+
+        void Save() { _store.Save(_s); _savedRevision = _s.Revision; _saveTimer = 0; }
+
+        void OnApplicationPause(bool paused) { if (paused && _s != null && _mode == Mode.Playing) Save(); }
+        void OnApplicationQuit() { if (_s != null && _mode == Mode.Playing) Save(); }
+
+        // ---------------------------------------------------------------- frame loop
+
+        void Update()
+        {
+            if (_s == null) return;
+            if (_mode == Mode.Landing) OrbitLandingCamera();
+            else
+            {
+                if (_cam.aspect != _lastAspect) { _lastAspect = _cam.aspect; FitPatrolCamera(); }
+                if (!_hud.OverlayVisible)
+                {
+                    var ready = PatrolEngine.Tick(_s, Time.deltaTime, _rng); // Unity caps deltaTime, so no background farming
+                    foreach (var id in ready) _hud.Toast($"Removal call: {VehicleLooks.Describe(_s.Job(id).Vehicle)} driver is back.", Hud.Cream);
+                    if (_s.Remaining <= 0 && !_busy) ShowShiftEnd();
+                }
+                _saveTimer += Time.deltaTime;
+                if (_s.Revision != _savedRevision || _saveTimer > 5f) Save();
+            }
+            SyncCars();
+            UpdateDrivers();
+            if (!_busy && _stow == null) _bootman.Pose(0, 0, 0, 0, 0, Time.deltaTime);
+            _van.ShowReady(Mathf.Clamp(PatrolEngine.Stats(_s).Ready + _awaitingPickup - _notYetStowed, 0, Rules.Capacity));
+            if (_mode == Mode.Playing) { UpdateHud(); UpdateChips(); }
+        }
+        float _lastAspect;
+
+        void ShowShiftEnd()
+        {
+            _hud.ShowOverlay("Shift complete",
+                $"Paid collections: {_s.Paid} · Credits: {Rules.FormatCredits(_s.Credits)}. Booted cars keep their boots and calls until your next shift.",
+                new SheetButton { Label = "START NEXT SHIFT", Style = ButtonStyle.Gold, OnClick = () => { PatrolEngine.StartShift(_s); _s.Revision++; Save(); _hud.HideOverlay(); } },
+                new SheetButton { Label = "BACK TO TITLE", Style = ButtonStyle.Secondary, OnClick = () => { _hud.HideOverlay(); Save(); ShowLanding(true, null); } });
+        }
+
+        // ---------------------------------------------------------------- vehicles
+
+        VehicleView EnsureCar(Vehicle v, string slotId)
+        {
+            if (_cars.TryGetValue(v.Serial, out var view) && view) return view;
+            view = VehicleView.Build(_carsRoot, v, slotId); _cars[v.Serial] = view; return view;
+        }
+
+        void SyncCars()
+        {
+            var live = new HashSet<int>();
+            foreach (var job in _s.Jobs)
+            {
+                if (job.Status == JobStatus.Vacant) continue;
+                live.Add(job.Vehicle.Serial);
+                var slot = FrontLot.Get(job.SlotId);
+                bool isNew = !_cars.ContainsKey(job.Vehicle.Serial);
+                var view = EnsureCar(job.Vehicle, job.SlotId);
+                if (isNew && _mode == Mode.Playing && _refillDriveIn.Remove(job.Vehicle.Serial)) { StartCoroutine(DriveIn(view, slot, _refillStagger)); _refillStagger += .7f; continue; }
+                if (_animating.Contains(job.Vehicle.Serial)) continue;
+                view.Place(LotPaths.Center(slot), slot.HeadingDeg);
+                view.SetClamps(job.Status == JobStatus.Booted, job.Status == JobStatus.Booted);
+            }
+            if (_s.Arrival.Active)
+            {
+                var a = _s.Arrival; var slot = FrontLot.Get(a.SlotId); live.Add(a.Vehicle.Serial);
+                var view = EnsureCar(a.Vehicle, a.SlotId); view.SetClamps(false, false);
+                var path = LotPaths.DriveIn(slot);
+                float t = Mathf.SmoothStep(0, 1, a.Elapsed / Rules.DriveInSeconds);
+                var p = LotPaths.Sample(path, t, out var dir);
+                view.transform.localPosition = Shapes.V(p);
+                if (t < .985f) view.transform.localRotation = Quaternion.LookRotation(new Vector3(dir.X, 0, dir.Z));
+                else view.Place(LotPaths.Center(slot), slot.HeadingDeg);
+            }
+            foreach (var serial in _cars.Keys.ToList())
+                if (!live.Contains(serial) && !_animating.Contains(serial)) { if (_cars[serial]) Destroy(_cars[serial].gameObject); _cars.Remove(serial); }
+            _refillStagger = Mathf.Max(0, _refillStagger - Time.deltaTime);
+        }
+        readonly HashSet<int> _refillDriveIn = new HashSet<int>(); float _refillStagger;
+
+        IEnumerator DriveIn(VehicleView view, SlotDef slot, float delay)
+        {
+            _animating.Add(view.Serial);
+            var path = LotPaths.DriveIn(slot); float dur = Mathf.Max(3.5f, LotPaths.Length(path) / 9f);
+            view.transform.localPosition = Shapes.V(path[0]);
+            yield return new WaitForSeconds(delay);
+            for (float t = 0; t < dur; t += Time.deltaTime)
+            {
+                var p = LotPaths.Sample(path, Mathf.SmoothStep(0, 1, t / dur), out var dir);
+                view.transform.localPosition = Shapes.V(p); view.transform.localRotation = Quaternion.LookRotation(new Vector3(dir.X, 0, dir.Z));
+                yield return null;
+            }
+            view.Place(LotPaths.Center(slot), slot.HeadingDeg);
+            _animating.Remove(view.Serial);
+        }
+
+        IEnumerator DriveOut(VehicleView view, SlotDef slot)
+        {
+            _animating.Add(view.Serial);
+            var path = LotPaths.DriveOut(slot); float dur = Mathf.Max(3f, LotPaths.Length(path) / 9f);
+            for (float t = 0; t < dur; t += Time.deltaTime)
+            {
+                float k = Mathf.SmoothStep(0, 1, t / dur);
+                var p = LotPaths.Sample(path, k, out var dir);
+                view.transform.localPosition = Shapes.V(p);
+                // first leg is a reverse out of the bay: keep the nose pointing into the bay
+                bool reversing = (p - path[0]).Length < (path[1] - path[0]).Length - .05f;
+                var look = new Vector3(dir.X, 0, dir.Z) * (reversing ? -1 : 1);
+                view.transform.localRotation = Quaternion.Slerp(view.transform.localRotation, Quaternion.LookRotation(look), .15f);
+                yield return null;
+            }
+            _animating.Remove(view.Serial);
+            _cars.Remove(view.Serial); Destroy(view.gameObject);
+        }
+
+        // ---------------------------------------------------------------- drivers
+
+        void UpdateDrivers()
+        {
+            foreach (var job in _s.Jobs)
+            {
+                bool wants = job.Status == JobStatus.Booted && job.Wait <= 0 && job.Customer.Present;
+                if (wants && !_drivers.ContainsKey(job.SlotId))
+                {
+                    var slot = FrontLot.Get(job.SlotId);
+                    var door = new P2(-.8f, FrontLot.MaxZ + 2.5f);
+                    var shirts = new[] { "#7a4b8c", "#b5523b", "#3a7d6b", "#c99a2e", "#4f6fae", "#8c3b52" };
+                    var v = PersonView.Build(_world, PersonView.Look.Driver, Mats.Hex(shirts[job.Customer.Number % shirts.Length]));
+                    var path = new List<P2> { door, new P2(door.X, LotPaths.WalkT) };
+                    path.AddRange(LotPaths.Walk(new P2(door.X, LotPaths.WalkT), LotPaths.DriverWaitPoint(slot, job.Vehicle.Type)).Skip(1));
+                    v.transform.localPosition = Shapes.V(door);
+                    _drivers[job.SlotId] = new Driver { View = v, Path = path, T = 0, Serial = job.Vehicle.Serial };
+                }
+            }
+            foreach (var kv in _drivers.ToList())
+            {
+                var d = kv.Value; if (d.View == null) { _drivers.Remove(kv.Key); continue; }
+                var job = _s.Job(kv.Key);
+                bool stillWaiting = job.Status == JobStatus.Booted && job.Vehicle.Serial == d.Serial;
+                if (!stillWaiting && !_animating.Contains(d.Serial)) { Destroy(d.View.gameObject); _drivers.Remove(kv.Key); continue; }
+                float len = Mathf.Max(.01f, LotPaths.Length(d.Path));
+                float speed = d.T < 1 ? DriverWalkMps : 0;
+                d.T = Mathf.Min(1, d.T + Time.deltaTime * DriverWalkMps / len);
+                var p = LotPaths.Sample(d.Path, d.T, out var dir);
+                d.View.transform.localPosition = Shapes.V(p);
+                if (d.T < 1) d.View.Face(new Vector3(dir.X, 0, dir.Z));
+                else if (_cars.TryGetValue(d.Serial, out var car) && car) d.View.Face(_bootman.transform.position - d.View.transform.position);
+                d.View.Pose(speed, 0, 0, 0, 0, Time.deltaTime);
+            }
+        }
+
+        // ---------------------------------------------------------------- input / selection
+
+        void OnWorldTapped(Vector2 screen)
+        {
+            if (_mode != Mode.Playing || _hud.OverlayVisible) return;
+            var ray = _cam.ScreenPointToRay(screen);
+            if (Physics.Raycast(ray, out var hit, 500f))
+            {
+                var view = hit.collider.GetComponentInParent<VehicleView>();
+                if (view != null && view.SlotId != "van")
+                {
+                    var job = _s.Job(view.SlotId);
+                    if (job != null && job.Status != JobStatus.Vacant && job.Vehicle.Serial == view.Serial && (!_animating.Contains(view.Serial) || _busyId == view.SlotId))
+                    { _selected = view.SlotId; return; }
+                }
+            }
+            _selected = null;
+        }
+        string _busyId;
+
+        // ---------------------------------------------------------------- HUD
+
+        void UpdateHud()
+        {
+            var st = PatrolEngine.Stats(_s);
+            _hud.SetStats(_s.Credits, st.Ready, _s.Paid, _s.Level, _s.Remaining);
+
+            if (_s.Arrival.Active) _hud.SetFooter("A car is pulling in…", null, null);
+            else if (PatrolEngine.CanStartPatrolRound(_s) && !_busy) _hud.SetFooter(null, "NEXT PATROL ROUND", StartPatrolRound);
+            else if (PatrolEngine.TrafficEligible(_s)) _hud.SetFooter($"Next car in {Mathf.CeilToInt(PatrolEngine.SecondsUntilArrival(_s))}s", null, null);
+            else if (st.Calls > 0) _hud.SetFooter($"{st.Calls} removal call{(st.Calls == 1 ? "" : "s")} waiting", null, null);
+            else _hud.SetFooter(null, null, null);
+
+            var job = _selected != null ? _s.Job(_selected) : null;
+            if (job == null || job.Status == JobStatus.Vacant) { if (_selected != null && !_busy) _selected = null; _hud.HideSheet(); _selectRing.SetActive(false); return; }
+            var slot = FrontLot.Get(job.SlotId);
+            _selectRing.SetActive(true);
+            _selectRing.transform.localPosition = new Vector3(slot.X, .03f, slot.Z);
+            var dims = VehicleDims.For(job.Vehicle.Type);
+            _selectRing.transform.localScale = new Vector3(dims.Length + 1f, .01f, dims.Length + 1f);
+            _hud.SetSheet(BuildSheet(job, slot));
+        }
+
+        SheetModel BuildSheet(Job job, SlotDef slot)
+        {
+            var profile = PatrolEngine.Profile(job);
+            var name = VehicleLooks.Describe(job.Vehicle);
+            string where = slot.InFireLane ? "Fire lane" : $"Bay {slot.Bay}";
+            var m = new SheetModel { Title = name };
+            string busyNote = _busy ? "Bootman is finishing another job." : null;
+            if (job.Status == JobStatus.Parked && !job.Inspected)
+            {
+                m.Key = $"{job.SlotId}:{job.Vehicle.Serial}:new:{_busy}";
+                m.Subtitle = $"{where} · not inspected";
+                m.Note = "Check the evidence before deciding. Never boot without a verified violation.";
+                m.Buttons.Add(new SheetButton { Label = "INSPECT VEHICLE", Style = ButtonStyle.Secondary, OnClick = () => DoInspect(job.SlotId) });
+            }
+            else if (job.Status == JobStatus.Parked)
+            {
+                bool can = PatrolEngine.CanInstall(_s, job.SlotId, out var why) && !_busy;
+                m.Key = $"{job.SlotId}:{job.Vehicle.Serial}:inspected:{can}:{_busy}";
+                m.Subtitle = $"{where} · inspected";
+                m.Headline = profile.Eligible ? "VIOLATION · " + profile.Reason : profile.Reason;
+                m.HeadlineTone = profile.Eligible ? Tone.Bad : job.Vehicle.CaseId == "unknown" ? Tone.Unknown : Tone.Good;
+                m.Checks.AddRange(profile.Checks);
+                m.Note = profile.Note + (profile.Eligible ? "" : " Enforcement is disabled for this vehicle.");
+                if (profile.Eligible)
+                {
+                    if (!can) m.Note = busyNote ?? why;
+                    m.Buttons.Add(new SheetButton { Label = "INSTALL 2 DRIVER-SIDE BOOTS", Enabled = can, Style = ButtonStyle.Danger, OnClick = () => DoInstall(job.SlotId) });
+                }
+                else m.Buttons.Add(new SheetButton { Label = "LEAVE VEHICLE", Style = ButtonStyle.Secondary, OnClick = () => _selected = null });
+            }
+            else if (job.Wait > 0)
+            {
+                int secs = Mathf.CeilToInt(job.Wait);
+                m.Key = $"{job.SlotId}:{job.Vehicle.Serial}:wait:{secs}";
+                m.Subtitle = $"{where} · booted";
+                m.Headline = $"Removal call in {secs}s"; m.HeadlineTone = Tone.Neutral;
+                m.Note = "Both driver-side boots are on. The driver will call when they come back.";
+            }
+            else if (job.Customer.NeedsGreeting)
+            {
+                var c = job.Customer; bool late = c.LateQuipIndex >= 0 && !c.LateRemarkDone;
+                var quip = late ? Dialogue.WaitingQuips[c.LateQuipIndex] : c.QuipIndex >= 0 ? Dialogue.DriverQuips[c.QuipIndex] : null;
+                m.Key = $"{job.SlotId}:{job.Vehicle.Serial}:greet:{c.LateQuipIndex}:{_busy}";
+                m.Subtitle = $"{where} · driver needs a word";
+                m.Headline = late ? "Driver has been waiting" : "Driver is upset"; m.HeadlineTone = Tone.Unknown;
+                m.Quote = quip?.Line; m.QuoteBy = "Driver";
+                m.Buttons.Add(new SheetButton { Label = "LISTEN & RESPOND", Style = ButtonStyle.Secondary, OnClick = () => DoGreet(job.SlotId, quip) });
+            }
+            else
+            {
+                var c = job.Customer; var quip = c.PatientQuipIndex >= 0 ? Dialogue.PatientQuips[c.PatientQuipIndex] : null;
+                int fee = c.CrashCase ? Rules.CrashPayment : Rules.Payment;
+                bool can = PatrolEngine.CanCollect(_s, job.SlotId) && !_busy;
+                m.Key = $"{job.SlotId}:{job.Vehicle.Serial}:collect:{can}";
+                m.Subtitle = "Driver ready to pay";
+                m.Quote = quip?.Line; m.QuoteBy = quip != null ? "Driver" : null;
+                m.Note = quip?.Reply != null ? "Bootman: “" + quip.Reply + "”" : busyNote;
+                m.Buttons.Add(new SheetButton { Label = $"COLLECT {Rules.FormatCredits(fee)} & REMOVE BOTH", Enabled = can, Style = ButtonStyle.Primary, OnClick = () => DoCollect(job.SlotId) });
+            }
+            return m;
+        }
+
+        void UpdateChips()
+        {
+            var chips = new List<(Vector2, string, Color)>();
+            foreach (var job in _s.Jobs)
+            {
+                if (job.Status == JobStatus.Vacant || !_cars.TryGetValue(job.Vehicle.Serial, out var view) || !view) continue;
+                if (_animating.Contains(job.Vehicle.Serial) && _busyId != job.SlotId) continue;
+                string text = null; Color c = Hud.Cream;
+                if (job.Status == JobStatus.Booted) { if (job.Wait > 0) { text = $"Booted · {Mathf.CeilToInt(job.Wait)}s"; c = Hud.Gold; } else { text = job.Customer.NeedsGreeting ? "Driver upset" : "Driver ready"; c = Hud.Cream; } }
+                else if (job.Inspected) { var p = PatrolEngine.Profile(job); text = p.Eligible ? "Violation" : "Leave it"; c = p.Eligible ? Mats.Hex("#ff8a7f") : Mats.Hex("#7fe09a"); }
+                if (text == null) continue;
+                var sp = _cam.WorldToScreenPoint(view.transform.position + Vector3.up * (view.Dims.Height + .9f));
+                if (sp.z > 0) chips.Add((new Vector2(sp.x, sp.y), text, c));
+            }
+            _hud.SetChips(chips);
+        }
+
+        // ---------------------------------------------------------------- actions (commit first, then animate)
+
+        void DoInspect(string id)
+        {
+            if (!PatrolEngine.Inspect(_s, id)) return;
+            Save();
+        }
+
+        void DoGreet(string id, Quip quip)
+        {
+            if (!PatrolEngine.Greet(_s, id)) return;
+            Save();
+            if (quip?.Reply != null) _hud.Toast("Bootman: “" + quip.Reply + "”", Hud.Cream, 3.5f);
+        }
+
+        void StartPatrolRound()
+        {
+            var arrivals = PatrolEngine.NextPatrolRound(_s, _rng);
+            if (arrivals.Count == 0) return;
+            foreach (var id in arrivals) _refillDriveIn.Add(_s.Job(id).Vehicle.Serial);
+            _refillStagger = 0; Save();
+            _hud.Toast($"{arrivals.Count} car{(arrivals.Count == 1 ? "" : "s")} pulling in.");
+        }
+
+        void DoInstall(string id)
+        {
+            if (_busy) return;
+            var job = _s.Job(id); var vehicle = job.Vehicle.Clone();
+            if (!PatrolEngine.Install(_s, id, "install-" + vehicle.Serial)) return;
+            Save(); // committed: two boots have left stock
+            StartCoroutine(InstallRoutine(id, vehicle));
+        }
+
+        void DoCollect(string id)
+        {
+            if (_busy) return;
+            var job = _s.Job(id); var vehicle = job.Vehicle.Clone();
+            if (!PatrolEngine.Collect(_s, id, _rng, "collect-" + vehicle.Serial)) return;
+            Save(); // committed: one payment, both boots returned to stock
+            var lc = _s.LastCollection;
+            _hud.Toast($"CHA-CHING!  +{Rules.FormatCredits(lc.Fee)} credits", Hud.Gold, 2.6f);
+            if (lc.Tip > 0) _hud.Toast($"Tip! +{Rules.FormatCredits(lc.Tip)} credits", Hud.Green, 3f);
+            if (_s.Level > Rules.LevelForCollections(_s.Paid - 1)) _hud.Toast($"Level {_s.Level} reached!", Hud.Gold, 3.5f);
+            StartCoroutine(RemovalRoutine(id, vehicle));
+        }
+
+        // ---------------------------------------------------------------- animation routines
+
+        P2 BootmanPos => new P2(_bootman.transform.localPosition.x, _bootman.transform.localPosition.z);
+
+        void MoveBootman(P2 p, P2 dir, float speed, float kneel, float reach, float carry, float pickup)
+        {
+            _bootman.transform.localPosition = Shapes.V(p);
+            if (dir.Length > .001f) _bootman.Face(new Vector3(dir.X, 0, dir.Z));
+            _bootman.Pose(speed, kneel, reach, carry, pickup, Time.deltaTime);
+        }
+
+        void CancelStow() { if (_stow != null) { StopCoroutine(_stow); _stow = null; } _notYetStowed = 0; DropHandClamps(); }
+
+        void HoldClamps(int count)
+        {
+            while (_handClamps.Count < 2)
+            {
+                var hand = _handClamps.Count == 0 ? _bootman.HandL : _bootman.HandR;
+                var c = ClampView.Build(hand, .3f); c.transform.localScale = Vector3.one * .75f; c.transform.localPosition = new Vector3(0, -.22f, .05f); c.transform.localEulerAngles = new Vector3(0, 90, 0);
+                _handClamps.Add(c);
+            }
+            for (int i = 0; i < _handClamps.Count; i++) _handClamps[i].SetActive(i < count);
+        }
+        void DropHandClamps() { foreach (var c in _handClamps) if (c) Destroy(c); _handClamps.Clear(); }
+
+        IEnumerator InstallRoutine(string id, Vehicle vehicle)
+        {
+            _busy = true; _busyId = id; CancelStow(); _awaitingPickup = 2;
+            var slot = FrontLot.Get(id); var view = EnsureCar(vehicle, id); _animating.Add(vehicle.Serial);
+            view.Place(LotPaths.Center(slot), slot.HeadingDeg); view.SetClamps(false, false);
+            var van = LotPaths.VanTrunkStand; var front = LotPaths.KneelPoint(slot, vehicle.Type, true); var rear = LotPaths.KneelPoint(slot, vehicle.Type, false);
+            var pVan = LotPaths.Walk(BootmanPos, van); var pCar = LotPaths.Walk(van, front); var pRear = LotPaths.Walk(front, rear);
+            // Source timing structure (installation.js) with walking legs at a steady 3.3 m/s for this larger lot.
+            var timing = new WorkTiming { WalkVan = Mathf.Max(.6f, LotPaths.Length(pVan) / WalkMps), WalkCar = Mathf.Max(1.1f, LotPaths.Length(pCar) / WalkMps), RearWalk = Mathf.Max(1.05f, LotPaths.Length(pRear) / WalkMps), WalkSpeed = 1, WorkSpeed = 1 };
+            float total = Timelines.InstallationDuration(timing);
+            var toCar = LotPaths.Left(slot.HeadingDeg) * -1f;
+            for (float t = 0; ; t += Time.deltaTime)
+            {
+                var f = Timelines.Installation(t, timing);
+                if (f.PickedUp) _awaitingPickup = 0;
+                HoldClamps((f.CarryFront ? 1 : 0) + (f.CarryRear ? 1 : 0));
+                view.SetClamps(f.Front, f.Rear);
+                switch (f.Stage)
+                {
+                    case "walkVan": { var p = LotPaths.Sample(pVan, f.Progress, out var d); MoveBootman(p, d, WalkMps, 0, 0, 0, 0); break; }
+                    case "pickup": MoveBootman(van, new P2(0, 1), 0, 0, 0, 0, f.Pickup); break;
+                    case "carry": { var p = LotPaths.Sample(pCar, f.Progress, out var d); MoveBootman(p, d, WalkMps, 0, 0, 1, 0); break; }
+                    case "rearWalk": { var p = LotPaths.Sample(pRear, f.Progress, out var d); MoveBootman(p, d, WalkMps, 0, 0, f.CarryRear ? 1 : 0, 0); break; }
+                    default:
+                        bool atRear = f.Stage.StartsWith("rear") || f.Stage == "finish";
+                        MoveBootman(atRear ? rear : front, toCar, 0, f.Kneel, f.Reach, 0, 0); break;
+                }
+                if (f.Complete || t > total + 1) break;
+                yield return null;
+            }
+            DropHandClamps(); _awaitingPickup = 0;
+            _animating.Remove(vehicle.Serial); _busy = false; _busyId = null;
+            _hud.Toast("Both driver-side boots installed.", Hud.Cream);
+        }
+
+        IEnumerator RemovalRoutine(string id, Vehicle vehicle)
+        {
+            _busy = true; _busyId = id; CancelStow(); _notYetStowed = 2;
+            var slot = FrontLot.Get(id); var view = EnsureCar(vehicle, id); _animating.Add(vehicle.Serial);
+            view.Place(LotPaths.Center(slot), slot.HeadingDeg); view.SetClamps(true, true);
+            var front = LotPaths.KneelPoint(slot, vehicle.Type, true); var rear = LotPaths.KneelPoint(slot, vehicle.Type, false);
+            var toCar = LotPaths.Left(slot.HeadingDeg) * -1f;
+            // Presentation-only approach walk (the removal timeline itself starts at the front tyre).
+            var approach = LotPaths.Walk(BootmanPos, front); float aDur = Mathf.Max(.3f, LotPaths.Length(approach) / WalkMps);
+            for (float t = 0; t < aDur; t += Time.deltaTime)
+            {
+                var p = LotPaths.Sample(approach, t / aDur, out var d); MoveBootman(p, d, WalkMps, 0, 0, 0, 0); yield return null;
+            }
+            var timing = WorkTiming.Default; timing.RearWalk = Mathf.Max(1.2f, (rear - front).Length / WalkMps);
+            for (float t = 0; ; t += Time.deltaTime)
+            {
+                var f = Timelines.Removal(t, timing);
+                view.SetClamps(f.FrontOn, f.RearOn);
+                HoldClamps(f.Recovered);
+                var p = front + (rear - front) * f.Travel;
+                bool walking = f.Travel > 0 && f.Travel < 1;
+                MoveBootman(p, walking ? (rear - front) : toCar, walking ? WalkMps : 0, f.Kneel, f.Reach, f.Recovered > 0 && f.Kneel < .1f ? 1 : 0, 0);
+                if (f.Complete) break;
+                yield return null;
+            }
+            view.SetClamps(false, false);
+            _busy = false; _busyId = null;
+            // Driver leaves, Bootman stows both boots in the trunk (cancellable if a new job starts).
+            if (_drivers.TryGetValue(id, out var drv) && drv.View) { Destroy(drv.View.gameObject); _drivers.Remove(id); }
+            StartCoroutine(DriveOut(view, slot));
+            _stow = StartCoroutine(StowRoutine());
+            if (_selected == id) _selected = null;
+        }
+
+        IEnumerator StowRoutine()
+        {
+            var path = LotPaths.Walk(BootmanPos, LotPaths.VanTrunkStand); float dur = Mathf.Max(.3f, LotPaths.Length(path) / WalkMps);
+            for (float t = 0; t < dur; t += Time.deltaTime)
+            {
+                var p = LotPaths.Sample(path, t / dur, out var d); MoveBootman(p, d, WalkMps, 0, 0, 1, 0); HoldClamps(2); yield return null;
+            }
+            for (float t = 0; t < .9f; t += Time.deltaTime) { MoveBootman(LotPaths.VanTrunkStand, new P2(0, 1), 0, 0, 0, 0, Mathf.Sin(t / .9f * Mathf.PI)); yield return null; }
+            DropHandClamps(); _notYetStowed = 0; _stow = null;
+        }
+    }
+}

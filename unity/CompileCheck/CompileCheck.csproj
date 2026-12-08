@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compile-only check of Bootman.Game against UnityEngine 2021.3 module reference assemblies (NuGet UnityEngine.Modules).
+       This catches C# errors outside the Editor; it is NOT a substitute for compiling in Unity 6. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <OutputType>Library</OutputType>
+    <NoWarn>CS0618</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../BootmanSource/Assets/Bootman/Runtime/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="/opt/unityref/m/lib/net45/*.dll" Private="false" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,37 @@
+# The Bootman — Unity + Firebase development status
+Updated 2026-12-08. Status words are strict: **Tested** means an automated test or build actually ran and passed.
+Nothing has been run inside the Unity Editor yet (see Blocked).
+
+## Environment found
+- Cloud build workspace: Linux, no Unity Editor (Unity cannot be licensed here without Chris's sign-in). Node 22, Java 21, .NET 8 SDK (installed for rule tests), Firebase CLI 15.38.1.
+- Chris's PC (Chris-Omen, `C:\Users\chris\Downloads\Bootman Game\Bootman Game`): toolchain inventory requested; results pending.
+- Firebase: no project selected. Emulator project `demo-bootman` only. Nothing deployed; bootman.app and CWP/ParkAI untouched.
+- `Bootman_Claude_Code_Master_Prompt.txt` is not in the package; `CLAUDE_CODE_PROMPT.md` (same master prompt per START_HERE.md) is the spec.
+
+## Existing web game (baseline, unchanged)
+`reference-web/` = release 83 JavaScript/Three.js game, its Cloudflare Worker and 558 tests. Used as the specification only.
+
+## Implemented (Unity C#, `unity/BootmanSource/Assets/Bootman`)
+- Domain rules (engine-free, ported from engine.js/installation.js/removal.js/traffic.js/dialogue.js): 15 inspection evidence profiles; front lot data (10 marked bays + fire-lane spot); inspect → install exactly two driver-side boots (8-boot stock) → 12s/20s removal call → upset-customer greeting (every 5th) / 60s late remark → one atomic 7.5 payment returning both boots, tip every 10th paid, Level 2 at 20 / Level 3 at 100; 15s idle arrivals that always bring a violation; next patrol round refill; shift clock; operation-id duplicate protection; save validation rejecting tampered/malformed state; dialogue catalogues generated verbatim from dialogue.js.
+- Walking/driving routes round the U-shaped aisle with obstacle checks.
+- Presentation: landing screen (title, tagline, continue/new game), front lot per the approved layout image (centred two-column block, accessible + reserved top row with hatched access aisle, U red fire lane with stencils, cafe/patio at top, two-way entrance, pay station and signs), placeholder cars by body type, yellow clamps with black rubber tips and keyed base, Bootman's hatchback with 8-clamp trunk rack, placeholder Bootman in canonical uniform (navy cap with emblem, navy polo with blue-green emblem, khaki cargo pants, brown boots, belt/pouch/yellow tool/keys/watch, two arms), drivers who walk out of the cafe, UI Toolkit HUD (stats, vehicle sheet with evidence, chips, toasts, shift end), install animation (walk to trunk, pick up two, carry, kneel front, fit, rear, fit) and removal animation (kneel/unlock front then rear, carry both back to trunk), car arrivals/departures, checksummed local save with backup copy, editor auto-setup of scene and UI settings.
+- Firebase (`firebase-starter/functions`): callable Functions for nickname, compare-and-swap private saves, disclosed welcome promotion (spin 1 holiday set, spin 2 Fast Pass fee waived), once-only grant claims, leaderboard join/leave, rate-limited collection reports.
+
+## Tested
+- `unity/DomainTests`: `dotnet test` → 20/20 passed (economy, two-boot stock, legal/unknown never bootable, tips, call waits, upset/late dialogue gates, shift clock, duplicate op ids, arrivals, tampered saves, install/removal timelines, unobstructed walking/driving routes, layout).
+- `unity/CompileCheck`: Bootman.Domain + Bootman.Game compile with 0 errors/0 warnings against UnityEngine 2021.3 reference assemblies. Unity 6 compile is NOT yet verified.
+- `firebase-starter/functions`: `npm run test:emulators` → 17/17 passed (owner-only reads, all client writes denied, CAS saves/conflicts/replays, malformed saves, idempotent/concurrent spins, single grant claim, nickname rules, opt-in board, rate limit + demo exclusion, hosting 404 for missing wasm/data/js, wasm MIME). Functions emulator loads all 7 functions.
+
+## Placeholder (not final)
+- All 3D art is primitive geometry. Bootman's face/body are a stand-in for the final rigged model. See ASSET_REQUESTS.md.
+- No sound yet. Crash events (every 20th customer) are not ported; those customers behave as ordinary customers for now.
+
+## Blocked / not started
+- Running in Unity, Play Mode check, EditMode tests in Unity, Android/Web/iOS builds: need Unity on Chris's PC (inventory in progress).
+- Unity ↔ Firebase adapters (native SDK + Web .jslib bridge): not started. Real Firebase project: needs Chris to create/select a dedicated Bootman dev project.
+- Not started: beer pong, derby, other mini games, other lots/town, shop/equipment, Alex, appeals, crashes, rival/cat/community/secret events, tickets, wardrobe, messages, payments/store adapters.
+
+## Run
+- Rules tests: `cd unity/DomainTests && dotnet test`
+- Firebase: `cd firebase-starter/functions && npm install && npm run test:emulators`
+- Unity: see `unity/BootmanSource/README.md`.
