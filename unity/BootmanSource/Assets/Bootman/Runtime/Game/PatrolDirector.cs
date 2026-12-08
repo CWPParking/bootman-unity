@@ -222,6 +222,8 @@ namespace Bootman.Game
                 _patrolCam.SetWork(_world.TransformPoint(Shapes.V(LotPaths.Center(slot))), _world.TransformDirection(new Vector3(o.X, 0, o.Z)), _world.TransformDirection(new Vector3(f.X, 0, f.Z)), 1.9f);
             }
             else _patrolCam.ClearWork();
+            var sel = _selected != null ? FrontLot.Get(_selected) : null;
+            _patrolCam.SetSelection(sel != null ? _world.TransformPoint(Shapes.V(LotPaths.Center(sel))) : (Vector3?)null);
             _patrolCam.Tick(Time.unscaledDeltaTime, _bootman.transform.position, working);
         }
 
