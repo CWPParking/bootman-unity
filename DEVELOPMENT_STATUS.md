@@ -1,6 +1,6 @@
 # The Bootman — Unity + Firebase development status
 Updated 2026-12-08. Status words are strict: **Tested** means an automated test or build actually ran and passed.
-Nothing has been run inside the Unity Editor yet (see Blocked).
+Unity verification on Chris's PC (Unity 6000.6.12f1, URP 17.6.0, Input System only), 2026-12-08: 0 compile errors; EditMode 20/20; PlayMode full-job smoke test 1/1 (54.7 s); rigged model imports as valid Humanoid, height 1.946 m.
 
 ## Environment found
 - Cloud build workspace: Linux, no Unity Editor (Unity cannot be licensed here without Chris's sign-in). Node 22, Java 21, .NET 8 SDK (installed for rule tests), Firebase CLI 15.38.1.
@@ -30,7 +30,7 @@ Nothing has been run inside the Unity Editor yet (see Blocked).
 - No sound yet. Crash events (every 20th customer) are not ported; those customers behave as ordinary customers for now.
 
 ## Blocked / not started
-- Running in Unity, Play Mode check, EditMode tests in Unity, Android/Web/iOS builds: need Unity on Chris's PC (inventory in progress).
+- Android/iOS builds: Android/iOS modules not installed on Chris's PC. Web build not yet attempted. Interactive tap/touch input not yet verified by a person (project uses Input System only).
 - Unity ↔ Firebase adapters (native SDK + Web .jslib bridge): not started. Real Firebase project: needs Chris to create/select a dedicated Bootman dev project.
 - Not started: beer pong, derby, other mini games, other lots/town, shop/equipment, Alex, appeals, crashes, rival/cat/community/secret events, tickets, wardrobe, messages, payments/store adapters.
 

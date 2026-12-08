@@ -148,7 +148,7 @@ namespace Bootman.Game
             PatrolEngine.StartShift(_s);
             Save();
             _hud.HideLanding(); _hud.SetGameplayVisible(true);
-            _mode = Mode.Playing; FitPatrolCamera();
+            _mode = Mode.Playing; FitPatrolCamera(); _lotCamPos = _cam.transform.position; _lotCamRot = _cam.transform.rotation; _workBlend = 0; _lastAspect = _cam.aspect;
             _hud.Toast(fresh ? "Shift started. Tap a car to inspect it." : "Welcome back. Your shift continues.");
         }
 
@@ -180,7 +180,8 @@ namespace Bootman.Game
             if (_mode == Mode.Landing) OrbitLandingCamera();
             else
             {
-                if (_cam.aspect != _lastAspect) { _lastAspect = _cam.aspect; FitPatrolCamera(); }
+                if (_cam.aspect != _lastAspect) { _lastAspect = _cam.aspect; FitPatrolCamera(); _lotCamPos = _cam.transform.position; _lotCamRot = _cam.transform.rotation; }
+                UpdateWorkCamera();
                 if (!_hud.OverlayVisible)
                 {
                     var ready = PatrolEngine.Tick(_s, Time.deltaTime, _rng); // Unity caps deltaTime, so no background farming
@@ -197,6 +198,20 @@ namespace Bootman.Game
             if (_mode == Mode.Playing) { UpdateHud(); UpdateChips(); }
         }
         float _lastAspect;
+        Vector3 _lotCamPos; Quaternion _lotCamRot; float _workBlend;
+
+        // Work camera (as in the web game's work-camera.js): while Bootman installs or removes boots, ease in close
+        // behind him so the trunk pickup, kneeling and both clamps are readable; ease back to the whole lot after.
+        void UpdateWorkCamera()
+        {
+            bool working = _busy || _stow != null;
+            _workBlend = Mathf.MoveTowards(_workBlend, working ? 1 : 0, Time.deltaTime / .8f);
+            float k = Mathf.SmoothStep(0, 1, _workBlend);
+            var focus = _bootman.transform.position + Vector3.up * .6f;
+            var rot = Quaternion.Euler(48, 0, 0);
+            var workPos = focus - rot * Vector3.forward * (_cam.aspect < 1 ? 13f : 10f);
+            _cam.transform.SetPositionAndRotation(Vector3.Lerp(_lotCamPos, workPos, k), Quaternion.Slerp(_lotCamRot, rot, k));
+        }
 
         void ShowShiftEnd()
         {
