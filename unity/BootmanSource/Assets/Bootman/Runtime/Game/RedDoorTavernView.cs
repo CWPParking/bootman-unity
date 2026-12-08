@@ -300,9 +300,15 @@ namespace Bootman.Game
                 Shapes.Prim(PrimitiveType.Capsule, "ArmR", p, shoulder + down * .13f, new Vector3(.1f, .15f, .1f), shirt, new Vector3(-14, 0, 0));
                 var f = Shapes.Prim(PrimitiveType.Capsule, "ForearmR", p, elbow + fore * .11f, new Vector3(.085f, .13f, .085f), shirt);
                 f.transform.localRotation = Quaternion.FromToRotation(Vector3.up, fore);
-                Shapes.Cyl("Glass", p, elbow + fore * .25f + new Vector3(0, .04f, 0), .07f, .12f, Mats.Get("#8a6522", .8f));
+                Shapes.Ball("HandR", p, elbow + fore * .25f, Vector3.one * .095f, skin);
+                Shapes.Cyl("Glass", p, elbow + fore * .27f + new Vector3(0, .06f, 0), .07f, .12f, Mats.Get("#8a6522", .8f));
             }
-            else Shapes.Prim(PrimitiveType.Capsule, "ArmR", p, new Vector3(.25f, hip + .32f, 0), new Vector3(.1f, .27f, .1f), shirt, new Vector3(0, 0, 7));
+            else
+            {
+                Shapes.Prim(PrimitiveType.Capsule, "ArmR", p, new Vector3(.25f, hip + .32f, 0), new Vector3(.1f, .27f, .1f), shirt, new Vector3(0, 0, 7));
+                Shapes.Ball("HandR", p, new Vector3(.285f, hip + .04f, 0), Vector3.one * .095f, skin);
+            }
+            Shapes.Ball("HandL", p, new Vector3(-.285f, hip + .04f, 0), Vector3.one * .095f, skin);
             BeerPongArt.NoShadows(p.gameObject);
             return p;
         }

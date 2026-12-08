@@ -21,7 +21,7 @@ namespace Bootman.Game
 
         UIDocument _doc;
         VisualElement _root, _drag, _banner, _overlay, _bottom, _aimPad, _cancel, _guide, _guideFill; readonly VisualElement[] _guideTicks = new VisualElement[5];
-        public const float GuideLength = 170;      // panel units of pull for 100% power (PongGame.PullBack / BeerPongDirector.PullScale)
+        public const float GuideLength = 96;       // drawn length at 100% power (a scaled-down picture of the pull, so it stays clear of the bottom plates)
         Label _time, _cups, _shots, _distance, _power, _distanceChip, _bannerText, _bannerSub, _hint;
         Button _throw, _mute;
         bool _dragging; int _pointer = -1; Vector2 _start, _padCentre; bool _padOn; int _lastKeyFrame = -1;
@@ -96,13 +96,13 @@ namespace Bootman.Game
 
             // Pull-back guide: a restrained glowing track from the ball along the pull, a tick every 20% of power.
             _guide = S(new VisualElement { pickingMode = PickingMode.Ignore, name = "pong-pull-guide" }, s => { s.position = Position.Absolute; s.width = 0; s.height = 0; s.display = DisplayStyle.None; });
-            _guide.Add(S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = -4; s.top = 0; s.width = 8; s.height = GuideLength; Radius(s, 4); s.backgroundColor = new Color(1f, .82f, .3f, .2f); }));
-            _guideFill = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = -4; s.top = 0; s.width = 8; s.height = 0; Radius(s, 4); s.backgroundColor = new Color(1f, .82f, .3f, .85f); });
+            _guide.Add(S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = -1.5f; s.top = 0; s.width = 3; s.height = GuideLength; Radius(s, 1.5f); s.backgroundColor = new Color(1f, .82f, .3f, .28f); }));
+            _guideFill = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = -1.5f; s.top = 0; s.width = 3; s.height = 0; Radius(s, 1.5f); s.backgroundColor = new Color(1f, .82f, .3f, .9f); });
             _guide.Add(_guideFill);
             for (int i = 0; i < _guideTicks.Length; i++)
             {
-                bool end = i == _guideTicks.Length - 1; float w = end ? 26 : 16;
-                _guideTicks[i] = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = -w / 2; s.width = w; s.height = 2; s.backgroundColor = Cream; });
+                bool end = i == _guideTicks.Length - 1; float w = end ? 16 : 10;
+                _guideTicks[i] = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = -w / 2; s.width = w; s.height = 1.5f; s.backgroundColor = Cream; });
                 _guideTicks[i].style.top = GuideLength * (i + 1) / _guideTicks.Length - 1; _guide.Add(_guideTicks[i]);
             }
             _root.Add(_guide);
@@ -302,7 +302,7 @@ namespace Bootman.Game
             _guide.style.display = DisplayStyle.Flex; _guide.style.left = _padCentre.x; _guide.style.top = _padCentre.y;
             float deg = pull.magnitude > 4 ? Mathf.Atan2(-pull.x, Mathf.Max(pull.y, 1f)) * Mathf.Rad2Deg : 0;
             _guide.style.rotate = new Rotate(new Angle(deg, AngleUnit.Degree));
-            _guideFill.style.height = Mathf.Max(4, GuideLength * power);
+            _guideFill.style.height = Mathf.Max(3, GuideLength * power);
             _guideFill.style.backgroundColor = deadZone ? new Color(1f, .5f, .4f, .6f) : new Color(1f, .82f, .3f, .85f);
             for (int i = 0; i < _guideTicks.Length; i++)
                 _guideTicks[i].style.backgroundColor = power >= (i + 1) / (float)_guideTicks.Length - 1e-4f ? Brass : new Color(Cream.r, Cream.g, Cream.b, .45f);
@@ -321,8 +321,8 @@ namespace Bootman.Game
         public void ShowCard(string title, string tag, string body, (string caption, string value)[] lines, string footnote, SheetButton primary, SheetButton secondary, params SheetButton[] extras)
         {
             HideOverlay(); CancelDrag(); _banner.style.display = DisplayStyle.None; // no stale call showing through the card
-            _overlay = S(new VisualElement { name = "pong-overlay" }, s => { s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0; s.justifyContent = Justify.Center; s.alignItems = Align.Center; s.backgroundColor = new Color(0, 0, 0, .35f); });
-            var card = S(new VisualElement(), s => { s.backgroundColor = new Color(.04f, .1f, .14f, .97f); Radius(s, 18); Pad(s, 16, 18); s.maxWidth = 440; s.minWidth = 300; s.marginLeft = 16; s.marginRight = 16; Border(s, 1.5f, Brass); });
+            _overlay = S(new VisualElement { name = "pong-overlay" }, s => { s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0; s.justifyContent = Justify.Center; s.alignItems = Align.Center; s.backgroundColor = new Color(0, 0, 0, .5f); });
+            var card = S(new VisualElement(), s => { s.backgroundColor = new Color(.04f, .1f, .14f, 1f); Radius(s, 18); Pad(s, 16, 18); s.maxWidth = 440; s.minWidth = 300; s.marginLeft = 16; s.marginRight = 16; Border(s, 1.5f, Brass); });
             card.Add(L(tag, 11, Brass, true));
             card.Add(S(L(title, 26, Cream, true), s => s.marginTop = 2));
             if (!string.IsNullOrEmpty(body)) card.Add(S(L(body, 14, Cream), s => { s.marginTop = 8; s.whiteSpace = WhiteSpace.Normal; }));

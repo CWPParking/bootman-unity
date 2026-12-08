@@ -23,6 +23,7 @@ namespace Bootman.Game
     {
         public const string GameId = "pong";
         public const float PullScale = .5f;         // panel units -> pull units (full power = 170 panel units of pull)
+        static readonly float GuideScale = BeerPongHud.GuideLength / (float)PongGame.PullBack;
         const int DotCount = 40, TrailCount = 14, SparkCount = 8;
         const float FollowEnd = .4f, PickUp = .75f, ReturnEnd = 1.05f;
         public static string RecordsDirOverride;    // tests use a temp folder
@@ -530,7 +531,7 @@ namespace Bootman.Game
             if (target >= 0) _targetGlow.transform.localPosition = new Vector3((float)PongGame.Cups[target].X, V.TableTop + .009f, (float)PongGame.Cups[target].Y);
 
             // Pull-back guide with power ticks, drawn on the HUD from the ball along the pull
-            _hud.SetPullGuide(_g.Dragging, new Vector2((float)_g.PullX, (float)_g.PullY) / PullScale, (float)_g.Power, _g.InDeadZone);
+            _hud.SetPullGuide(_g.Dragging, new Vector2((float)_g.PullX, (float)_g.PullY) * GuideScale, (float)_g.Power, _g.InDeadZone);
         }
 
         // ---------------------------------------------------------------- cups, celebration, crowd
@@ -547,8 +548,8 @@ namespace Bootman.Game
                     continue;
                 }
                 if (_clearedAt[i] < 0) { _clearedAt[i] = _clock; _cleared[i].SetActive(true); cup.transform.localRotation = Quaternion.identity; }
-                // brief celebration, then the cleared cup is lifted away; the others stay where they are
-                float k = Mathf.Clamp01((_clock - _clearedAt[i] - .45f) / .4f);
+                // the cleared cup goes at once (so the table always matches the CUPS counter); the gold ring and sparkles carry the celebration
+                float k = Mathf.Clamp01((_clock - _clearedAt[i] - .1f) / .3f);
                 if (k >= 1) { cup.SetActive(false); continue; }
                 cup.transform.localScale = new Vector3(1 + k * .1f, 1 - k, 1 + k * .1f);
             }

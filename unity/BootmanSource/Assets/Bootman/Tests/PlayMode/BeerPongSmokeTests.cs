@@ -133,6 +133,7 @@ namespace Bootman.Tests
                     Assert.Less(d.Game.Angle, 0, "pulling right swings the aim left");
                     yield return Frames(2);
                     Assert.IsTrue(d.Hud.CancelVisible, "cancel area is shown while pulling"); Assert.IsTrue(d.GuideVisible, "pull-back guide with power ticks");
+                    yield return new WaitForSecondsRealtime(.5f);
                     Shot(d, "02b-pull"); yield return LiveShot("02b-pull");
                     d.Hud.TestPointerUp(1, onCancel: true);
                     Assert.AreEqual(0, d.Game.Attempts, "released on CANCEL: no shot"); Assert.AreEqual(.6, d.Game.Power, 1e-9, "aim restored");
@@ -143,7 +144,8 @@ namespace Bootman.Tests
                 float restZ = d.HandBallLocal.z;
                 d.TestHoldDrag(new Vector2(20, 70));
                 yield return WaitFor(() => d.HandBallLocal.z < restZ - .08f, 2, "ball drawn back during the pull");
-                yield return Frames(2);
+                yield return new WaitForSecondsRealtime(.5f);   // let the wind-up finish before the picture
+                Assert.Less(d.HandBallLocal.z, restZ - .25f, "full wind-up draws the ball well back");
                 Assert.That(d.HandToBall, Is.InRange(0f, .16f), "hand stays on the ball through the wind-up");
                 Assert.IsTrue(d.GuideVisible);
                 Shot(d, "02a-windup"); if (Live) yield return LiveShot("02a-windup");
