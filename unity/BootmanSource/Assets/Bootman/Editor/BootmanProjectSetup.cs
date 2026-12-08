@@ -51,6 +51,9 @@ namespace Bootman.EditorTools
 
         public static void Setup(bool openScene)
         {
+            // Compile shader variants synchronously in the Editor so first frames (landing view, batch screenshots) never
+            // show Unity's cyan placeholder while clear-coat/emissive variants compile.
+            EditorSettings.asyncShaderCompilation = false;
             // Unity 6 URP template omits the Test Framework; the Bootman test assemblies need it (UNITY_INCLUDE_TESTS).
             var manifest = File.ReadAllText("Packages/manifest.json");
             if (!manifest.Contains("\"com.unity.test-framework\""))
