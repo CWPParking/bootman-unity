@@ -29,7 +29,8 @@ namespace Bootman.Game
         string _selected; bool _busy; long _savedRevision = -1; float _saveTimer; float _orbit;
         int _awaitingPickup, _notYetStowed; Coroutine _stow; readonly List<GameObject> _handClamps = new List<GameObject>();
 
-        Light _sun; BeerPongDirector _pong;
+        Light _sun; MonoBehaviour _mini; // the running mini game (tavern / ballpark), if any
+        public static readonly Vector3 BallparkOrigin = new Vector3(-800, 0, 0);
         public static readonly Vector3 TavernOrigin = new Vector3(800, 0, 0); // the tavern interior, well outside the lot camera
 
         class Driver { public PersonView View; public List<P2> Path; public float T; public int Serial; }
@@ -62,6 +63,7 @@ namespace Bootman.Game
             _hud.WorldZoomed += z => { if (_mode == Mode.Playing && !_hud.OverlayVisible) _patrolCam?.Zoom(z); };
             _hud.ViewToggled += () => { if (_mode == Mode.Playing) _patrolCam?.ToggleOverview(); };
             _hud.BeerPongRequested += OpenBeerPong;
+            _hud.DerbyRequested += OpenDerby;
 
             var loaded = _store.TryLoad(out var saved, out var note);
             _s = loaded ? saved : PatrolEngine.Fresh();
@@ -82,8 +84,11 @@ namespace Bootman.Game
         public void TestCollect(string id) { _selected = id; DoCollect(id); if (Appeals.Pending(_s.Job(id)?.Customer) && Appeals.Answer(_s, id, false)) DoCollect(id); }
         public void TestCrash(string id) { _selected = id; DoCrash(id); }
         public void TestUseStore(ISaveStore store) => _store = store;
-        public BeerPongDirector TestOpenBeerPong() { OpenBeerPong(); return _pong; }
-        public BeerPongDirector BeerPong => _pong;
+        public BeerPongDirector TestOpenBeerPong() { OpenBeerPong(); return _mini as BeerPongDirector; }
+        public BeerPongDirector BeerPong => _mini as BeerPongDirector;
+        public DerbyDirector TestOpenDerby() { OpenDerby(); return _mini as DerbyDirector; }
+        public DerbyDirector Derby => _mini as DerbyDirector;
+        public bool MiniGameOpen => _mini != null;
         public int VisibleClampsOn(string id)
         {
             var job = _s.Job(id); if (job == null || !_cars.TryGetValue(job.Vehicle.Serial, out var v) || !v) return 0;
@@ -170,7 +175,7 @@ namespace Bootman.Game
 
         void Update()
         {
-            if (_s == null || _pong != null) return; // a mini game owns the screen; the patrol is frozen (timeScale 0)
+            if (_s == null || _mini != null) return; // a mini game owns the screen; the patrol is frozen (timeScale 0)
             if (_mode == Mode.Landing) OrbitLandingCamera();
             else
             {
@@ -224,13 +229,17 @@ namespace Bootman.Game
 
         /// <summary>Pauses the patrol (Time.timeScale = 0 freezes the shift clock, removal calls, arrivals and any
         /// install/removal animation) and opens the tavern. Closing it restores everything exactly as it was.</summary>
-        void OpenBeerPong()
+        void OpenBeerPong() => OpenMiniGame(host => BeerPongDirector.Open(transform, TavernOrigin, host));
+        void OpenDerby() => OpenMiniGame(host => DerbyDirector.Open(transform, BallparkOrigin, host));
+
+        /// <summary>Opens a town mini game. It holds a TimeScalePauseService token from Begin until it exits, so the
+        /// patrol is frozen meanwhile and resumes exactly as it was.</summary>
+        void OpenMiniGame(System.Func<IMiniGameHost, MonoBehaviour> open)
         {
-            if (_pong != null || _mode != Mode.Playing || _hud.OverlayVisible) return;
+            if (_mini != null || _mode != Mode.Playing || _hud.OverlayVisible) return;
             Save(); _selected = null; _selectRing.SetActive(false); _hud.HideSheet();
             _cam.enabled = false; _sun.enabled = false; _hud.SetVisible(false);
-            // The mini game holds a TimeScalePauseService token from Begin until it exits (patrol frozen meanwhile).
-            _pong = BeerPongDirector.Open(transform, TavernOrigin, new PatrolMiniGameHost(this));
+            _mini = open(new PatrolMiniGameHost(this));
         }
 
         /// <summary>IMiniGameHost the patrol gives to a mini game: shared pause, device records, single exit.</summary>
@@ -242,19 +251,19 @@ namespace Bootman.Game
             public int BestScore(string gameId) => _records.BestScore(gameId);
             public int TimesPlayed(string gameId) => _records.TimesPlayed(gameId);
             public bool Record(MiniGameResult result) => _records.Record(result);
-            public void Exit(MiniGameResult result) => _p.CloseBeerPong(result);
+            public void Exit(MiniGameResult result) => _p.CloseMiniGame(result);
         }
 
-        void CloseBeerPong(MiniGameResult result)
+        void CloseMiniGame(MiniGameResult result)
         {
-            if (_pong == null) return;
-            Destroy(_pong.gameObject); _pong = null; // releases its pause token; timeScale returns to normal
+            if (_mini == null) return;
+            Destroy(_mini.gameObject); _mini = null; // releases its pause token; timeScale returns to normal
             _cam.enabled = true; _sun.enabled = true; _hud.SetVisible(true);
             var summary = result != null && result.Outcome == MiniGameOutcome.Finished && !string.IsNullOrEmpty(result.Summary) ? result.Summary + ". " : "";
             _hud.Toast(summary + "Back on patrol. Nothing moved while you were away.", Hud.Cream, 3f);
         }
 
-        void OnDestroy() { if (_pong != null) TimeScalePauseService.Instance.ResetAll(); }
+        void OnDestroy() { if (_mini != null) TimeScalePauseService.Instance.ResetAll(); }
 
         void ShowShiftEnd()
         {
@@ -559,7 +568,7 @@ namespace Bootman.Game
             if (_busy) return;
             var job = _s.Job(id); var vehicle = job.Vehicle.Clone();
             var speed = ShopRules.Speed(_s, SpeedKind.Installation); // read before the commit uses up an energy-boost job
-            if (!PatrolEngine.Install(_s, id, "install-" + vehicle.Serial)) return;
+            if (!PatrolEngine.Install(_s, id, "install-" + vehicle.Serial, DailyBoots.Key(System.DateTime.Now))) return;
             Save(); // committed: two boots have left stock
             StartCoroutine(InstallRoutine(id, vehicle, speed));
         }

@@ -137,6 +137,9 @@ namespace Bootman.Domain
         public MercyState Mercy = new MercyState();
         public List<RivalEvent> RivalQueue = new List<RivalEvent>();
         public int RivalsCompleted;
+        public CommunityState Community = new CommunityState();
+        public List<DayCount> DailyBoots = new List<DayCount>();
+        public BoredomState Boredom = new BoredomState();
         /// <summary>The last 100 caller-supplied operation ids. A request retried with one of these is never applied twice,
         /// even when other transactions were committed in between.</summary>
         public List<string> RecentOperations = new List<string>();

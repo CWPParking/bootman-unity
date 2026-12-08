@@ -41,8 +41,8 @@ namespace Bootman.Game
         public event Action<Vector2> WorldDragged; public event Action<float> WorldZoomed; public event Action ViewToggled;
         readonly Dictionary<int, Vector3> _pointers = new Dictionary<int, Vector3>(); bool _dragging; float _pinch;
         float PinchSpan() { Vector3 a = default, b = default; int i = 0; foreach (var p in _pointers.Values) { if (i == 0) a = p; else if (i == 1) b = p; i++; } return i >= 2 ? (a - b).magnitude : 0; }
-        public event Action BeerPongRequested;
-        Button _pongButton, _viewButton;
+        public event Action BeerPongRequested, DerbyRequested;
+        Button _pongButton, _derbyButton, _viewButton;
 
         public static Hud Create(Transform parent)
         {
@@ -128,6 +128,10 @@ namespace Bootman.Game
             _pongButton.name = "open-beer-pong";
             S(_pongButton, s => { s.position = Position.Absolute; s.right = 8; s.bottom = 8; s.fontSize = 12; s.minHeight = 36; Pad(s, 6, 10); s.marginTop = 0; });
             _root.Add(_pongButton);
+            _derbyButton = MakeButton(new SheetButton { Label = "HOME RUN DERBY", Style = ButtonStyle.Secondary, OnClick = () => DerbyRequested?.Invoke() });
+            _derbyButton.name = "open-derby";
+            S(_derbyButton, s => { s.position = Position.Absolute; s.right = 8; s.bottom = 50; s.fontSize = 12; s.minHeight = 36; Pad(s, 6, 10); s.marginTop = 0; });
+            _root.Add(_derbyButton);
 
             // Camera: switch between the close view that follows Bootman and the whole lot
             _viewButton = MakeButton(new SheetButton { Label = "LOT VIEW", Style = ButtonStyle.Secondary, OnClick = () => ViewToggled?.Invoke() });
@@ -315,7 +319,7 @@ namespace Bootman.Game
 
         public void SetGameplayVisible(bool on)
         {
-            foreach (var e in new VisualElement[] { _chips, _footer, _pongButton, _viewButton }) e.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+            foreach (var e in new VisualElement[] { _chips, _footer, _pongButton, _derbyButton, _viewButton }) e.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             if (!on) HideSheet();
         }
     }

@@ -26,7 +26,7 @@ namespace Bootman.Tests
         {
             var s = Started();
             s.Paid = paid; s.NextCustomer = paid + 1; s.TipsTotal = paid / Rules.TipEvery * 10; s.RepairsPaid = paid / Rules.CrashEvery;
-            s.RivalsCompleted = paid / Rival.Every; s.Level = Rules.LevelForCollections(paid); s.Credits = PatrolEngine.ExpectedCredits(s);
+            s.RivalsCompleted = paid / Rival.Every; s.Community.TotalBooted = Community.TotalBooted(s); s.Level = Rules.LevelForCollections(paid); s.Credits = PatrolEngine.ExpectedCredits(s);
             Assert.IsNull(PatrolEngine.Validate(s));
             return s;
         }
@@ -589,6 +589,74 @@ namespace Bootman.Tests
             Assert.AreEqual(6, Alex.BootStock(s).Ready); Assert.IsNull(PatrolEngine.Validate(s));
         }
 
+        // ------------------------------------------------------------------ town events
+
+        [Test]
+        public void ANeighbourAsksForADonationOnceInEveryHundredBoots()
+        {
+            var r = new SystemRandom(23); var s = Started(); var asked = new List<int>();
+            for (int paid = 1; paid <= 300; paid++)
+            {
+                PlayUntilPaid(s, paid, r);
+                while (Community.Current(s) != null)
+                {
+                    var req = Community.Begin(s); asked.Add(req.Id); Assert.AreEqual("approach", req.Stage);
+                    Assert.IsFalse(Community.ChooseDonation(s, true), "he has not asked yet"); Assert.IsFalse(Community.Update(s, "leave", 0), "nobody leaves before an answer");
+                    Assert.IsTrue(Community.Update(s, "asking", 1)); Assert.IsNull(PatrolEngine.Validate(s));
+                    int credits = s.Credits; bool yes = asked.Count % 2 == 1;
+                    Assert.IsTrue(Community.ChooseDonation(s, yes, "donate-" + req.Id)); Assert.IsFalse(Community.ChooseDonation(s, !yes), "one answer per request");
+                    Assert.AreEqual(credits - (yes ? 40 : 0), s.Credits); Assert.AreEqual(yes ? "blessing" : "leave", req.Stage);
+                    Assert.IsFalse(Community.Update(s, "asking", 0), "the scene does not run backwards");
+                    if (yes) { Assert.IsFalse(Community.Finish(s)); Assert.IsTrue(Community.Update(s, "leave", 0)); }
+                    Assert.IsNull(PatrolEngine.Validate(s)); Assert.IsTrue(Community.Finish(s));
+                }
+            }
+            Assert.AreEqual(3, asked.Count, "one request in each hundred booted cars");
+            Assert.IsTrue(asked[0] >= 1 && asked[0] <= 100 && asked[1] >= 101 && asked[1] <= 200 && asked[2] >= 201 && asked[2] <= 300, string.Join(",", asked));
+            Assert.AreEqual(80, s.Community.Donated); Assert.AreEqual(2, s.Community.Helpers.Count);
+            Assert.AreEqual(s.Paid + s.Jobs.Count(j => j.Status == JobStatus.Booted), s.Community.TotalBooted);
+            s.Community.Donated = 0; Assert.IsNotNull(PatrolEngine.Validate(s), "donations are part of the wallet ledger");
+        }
+
+        [Test]
+        public void DonationNeedsFourCredits()
+        {
+            var r = new SystemRandom(2); var s = Started();
+            s.Community.NextAt = 1; var id = BootOne(s, r);
+            var req = Community.Begin(s); Assert.IsNotNull(req); Community.Update(s, "asking", 0);
+            s.Shop.Scenery.Add(new SceneryOwned { Area = "front", Id = "pinwheels" }); s.Credits -= 250; Assert.IsNull(PatrolEngine.Validate(s));
+            s.Credits = 30; Assert.IsFalse(Community.ChooseDonation(s, true), "3 credits cannot give 4"); Assert.AreEqual(30, s.Credits);
+            Assert.IsTrue(Community.ChooseDonation(s, false)); Assert.IsTrue(Community.Finish(s)); Assert.AreEqual(0, s.Community.Helpers.Count);
+        }
+
+        [Test]
+        public void DailyTallyCountsBootedCarsPerLocalDay()
+        {
+            var s = Veteran(100); Alex.Hire(s); string mon = DailyBoots.Key(new DateTime(2026, 12, 7)), tue = "2026-12-08";
+            Assert.AreEqual("2026-12-07", mon);
+            var a = Violation(s); PatrolEngine.Inspect(s, a); Assert.IsTrue(PatrolEngine.Install(s, a, "i1", mon));
+            var b = Violation(s); Assert.IsTrue(Alex.Ask(s, b).Ok); Assert.IsTrue(Alex.Answer(s, true, "i2", mon).Booted);
+            var c = Violation(s); PatrolEngine.Inspect(s, c); Assert.IsTrue(PatrolEngine.Install(s, c, "i3", tue));
+            var d = Violation(s); PatrolEngine.Inspect(s, d); Assert.IsTrue(PatrolEngine.Install(s, d, "i4", "not-a-date"));
+            Assert.AreEqual(2, DailyBoots.Booted(s, mon)); Assert.AreEqual(1, DailyBoots.Booted(s, tue)); Assert.AreEqual(0, DailyBoots.Booted(s, "2026-12-09"));
+            s.DailyBoots.Add(new DayCount { Day = "junk", Count = -5 }); Assert.IsNull(PatrolEngine.Validate(s)); Assert.AreEqual(2, s.DailyBoots.Count, "bad tally rows are dropped, not fatal");
+        }
+
+        [Test]
+        public void BootmanGetsBoredAfterTwoQuietMinutes()
+        {
+            var clock = new BoredomClock(); var b = new BoredomState(); var r = new SystemRandom(1);
+            Assert.IsNull(clock.Update(119)); Assert.AreEqual("yawn", clock.Update(1)); Assert.IsNull(clock.Update(500), "one bit at a time");
+            clock.Complete(); Assert.IsNull(clock.Update(29)); Assert.AreEqual("variety", clock.Update(1));
+            clock.Activity(); Assert.IsNull(clock.Update(100)); Assert.IsNull(clock.Update(100, enabled: false)); Assert.IsNull(clock.Update(119)); Assert.AreEqual("yawn", clock.Update(1));
+            var seen = new List<string>(); string last = null;
+            for (int i = 0; i < 18; i++) { var k = Boredom.Draw(b, r); Assert.AreNotEqual("yawn", k); Assert.AreNotEqual(last, k, "never the same bit twice in a row"); last = k; seen.Add(k); }
+            Assert.AreEqual(6, seen.Take(6).Distinct().Count());
+            Assert.AreEqual(7f, Boredom.Duration("pushups")); var f = Boredom.Frame("pushups", 3.5f); Assert.AreEqual(1, f.Reps); Assert.IsFalse(f.Complete);
+            Assert.AreEqual("Yaaawn…", Boredom.Frame("yawn", 4).Line); Assert.IsTrue(Boredom.Frame("yawn", 4).Complete);
+            var s = Started(); s.Boredom = b; Assert.IsNull(PatrolEngine.Validate(s)); s.Boredom.Bag.Add("yawn"); Assert.IsNotNull(PatrolEngine.Validate(s));
+        }
+
         // ------------------------------------------------------------------ replay protection
 
         [Test]
@@ -601,6 +669,7 @@ namespace Bootman.Tests
             Assert.AreEqual(start - 150 - 250, s.Credits); Assert.AreEqual(1, s.Shop.Energy.Purchases.Count);
             for (int i = 0; i < 150; i++) { var j = s.Jobs.First(x => x.Status == JobStatus.Parked && PatrolEngine.Profile(x).Eligible); PatrolEngine.Inspect(s, j.SlotId); Assert.IsTrue(PatrolEngine.Install(s, j.SlotId, "install-" + i)); j.Status = JobStatus.Parked; j.Wait = 0; }
             Assert.IsFalse(PatrolEngine.IsReplay(s, "buy-xs-1"), "only the most recent hundred ids are remembered");
+            s.Community.TotalBooted = Community.TotalBooted(s); // the loop above un-boots cars by hand
             Assert.LessOrEqual(s.RecentOperations.Count, PatrolEngine.OperationMemory); Assert.IsNull(PatrolEngine.Validate(s));
         }
 
@@ -622,6 +691,7 @@ namespace Bootman.Tests
         {
             var r = new SystemRandom(4); var s = Started(); PlayUntilPaid(s, 3, r);
             s.Schema = 1; s.Shop = null; s.Equipment = null; s.Rookie = null; s.UpgradeRewards = null; s.FastPass = null; // what a schema-1 file lacks
+            s.Mercy = null; s.RivalQueue = null; s.Community = null; s.DailyBoots = null; s.Boredom = null; s.RecentOperations = null;
             Assert.IsNull(PatrolEngine.Validate(s)); Assert.AreEqual(Rules.SaveSchema, s.Schema);
             Assert.AreEqual(300 + 3 * 75, s.Credits); PlayUntilPaid(s, 5, r);
             var future = Started(); future.Schema = Rules.SaveSchema + 1; Assert.AreEqual("schema", PatrolEngine.Validate(future));
