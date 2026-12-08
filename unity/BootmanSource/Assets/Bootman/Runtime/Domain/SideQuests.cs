@@ -51,13 +51,25 @@ namespace Bootman.Domain
             {
                 var r = raw?.Records?.FirstOrDefault(x => x != null && x.Id == q.Id);
                 bool rulesOk = q.Rules == null || r?.Rules == q.Rules;
+                bool bestOk = r != null && rulesOk && r.Best >= 0 && r.Best <= q.Max;
+                // Beer pong tie-breaks must describe a round that could have been played: at least one shot per cup, no
+                // more than ten shots, and a clock between the quickest possible round and the buzzer plus one flight.
+                // Anything else (a hand-edited save) drops the whole best rather than leaving an unbeatable record.
+                bool tieOk = bestOk && r.Best > 0 && r.BestShots > 0 && r.BestMs > 0;
+                if (q.Id == "pong" && bestOk && r.Best > 0)
+                {
+                    int cups = r.Best / PongGame.PointsPerCup;
+                    tieOk = r.Best % PongGame.PointsPerCup == 0 && r.BestShots >= cups && r.BestShots <= PongGame.MaxShots
+                        && r.BestMs >= cups * PongGame.MinMsPerCup && r.BestMs <= PongGame.MaxRoundMs;
+                    if (!tieOk) bestOk = false;
+                }
                 clean.Records.Add(new QuestRecord
                 {
                     Id = q.Id,
-                    Best = r != null && rulesOk && r.Best >= 0 && r.Best <= q.Max ? r.Best : 0,
+                    Best = bestOk ? r.Best : 0,
                     Played = r != null && r.Played >= 0 ? r.Played : 0,
-                    BestShots = r != null && rulesOk && r.Best > 0 && r.Best <= q.Max && r.BestShots > 0 ? r.BestShots : 0,
-                    BestMs = r != null && rulesOk && r.Best > 0 && r.Best <= q.Max && r.BestMs > 0 ? r.BestMs : 0,
+                    BestShots = bestOk && tieOk ? r.BestShots : 0,
+                    BestMs = bestOk && tieOk ? r.BestMs : 0,
                     Rules = q.Rules
                 });
             }

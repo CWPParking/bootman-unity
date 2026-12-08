@@ -277,6 +277,9 @@ namespace Bootman.Domain
     {
         public const string RulesId = "physics-v2";
         public const int CupCount = 6, PointsPerCup = 100;
+        /// <summary>Bounds a saved record must fit (shipped tuning): shots per round, the least time one cup can take
+        /// (wind-up plus the shortest flight) and the buzzer plus one last flight.</summary>
+        public const int MaxShots = 10, MinMsPerCup = 600, MaxRoundMs = 100000;
         public const double CupSpacing = .215, RackBack = 2.45;
         public const double PullSide = 75, PullForward = -25, PullBack = 85, PullDeadZone = 12, PullZero = 5, PullAnglePerUnit = .38;
         static readonly double Row = CupSpacing * Math.Sqrt(3) / 2;
