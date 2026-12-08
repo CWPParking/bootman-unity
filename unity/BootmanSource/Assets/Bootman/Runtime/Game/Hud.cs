@@ -231,7 +231,7 @@ namespace Bootman.Game
             card.Add(S(L("Welcome to the only business where repeat customers pretend we’ve never met.", 19, Color.white, true), s => s.marginTop = 4));
             card.Add(S(L("Spot the violation. Fit the boots. Handle the drama. Build your parking empire, one car at a time.", 14, Muted), s => s.marginTop = 8));
             var status = S(new VisualElement(), s => { s.backgroundColor = new Color(1, 1, 1, .06f); Radius(s, 12); Pad(s, 10, 12); s.marginTop = 12; Border(s, 1, new Color(1, 1, 1, .1f)); });
-            status.Add(L(hasSave ? "Your shift is waiting." : "Your first contract: the Starbucks front lot.", 15, Cream, true));
+            status.Add(L(hasSave ? "Your shift is waiting." : "Your first contract: the " + Bootman.Domain.Businesses.FrontLotCafe + " front lot.", 15, Cream, true));
             status.Add(L(summary, 12, Muted));
             card.Add(status);
             if (!string.IsNullOrEmpty(note)) card.Add(S(L(note, 12, Gold), s => s.marginTop = 6));

@@ -254,5 +254,16 @@ namespace Bootman.Tests
             Assert.AreEqual(11, Dialogue.WaitingQuips.Length);
             Assert.AreEqual("I do this all the time!", Dialogue.DriverQuips[0].Line);
         }
+    
+        [Test]
+        public void NoRealBrandNamesAppearInGameText()
+        {
+            var banned = new[] { "starbucks", "walgreens", "publix", "shell", "uber" };
+            var texts = new System.Collections.Generic.List<string> { FrontLot.Property };
+            foreach (var p in Cases.Profiles.Values) { texts.Add(p.Reason); texts.Add(p.Note); foreach (var c in p.Checks) { texts.Add(c.Label); texts.Add(c.Value); } }
+            foreach (var a in new[] { "front", "courtyard", "service", "market", "gas-station" }) texts.Add(Businesses.ForArea(a));
+            foreach (var t in texts) foreach (var b in banned) StringAssert.DoesNotContain(b, t.ToLowerInvariant());
+            Assert.AreEqual("Red Door Tavern and Bar", Businesses.ForArea("service"));
+        }
     }
 }

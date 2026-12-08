@@ -14,7 +14,7 @@ namespace Bootman.Domain
     }
 
     /// <summary>
-    /// Starbucks front lot. Geometry follows Chris's latest target layout (reference-images/lot-layout-u-shaped-fire-lane.png):
+    /// Neighborhood Cafe front lot. Geometry follows Chris's latest target layout (reference-images/lot-layout-u-shaped-fire-lane.png):
     /// a rectangular lot, centred two-column block of ten marked bays (accessible + reserved on the cafe-side top row),
     /// a U-shaped red fire lane aisle round the block, cafe at the top and a two-way entrance at the bottom.
     /// Case mix follows release-83 front-lot zones; see docs/DECISIONS.md (Unity #3) for the one placement change.
@@ -22,7 +22,7 @@ namespace Bootman.Domain
     public static class FrontLot
     {
         public const string AreaId = "front";
-        public const string Property = "Starbucks";
+        public const string Property = Businesses.FrontLotCafe;
         public const string Name = "Front lot";
 
         // Lot surface bounds (metres)

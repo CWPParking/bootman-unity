@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Bootman.Game
 {
     /// <summary>
-    /// Builds the Starbucks front lot from FrontLot data, following the approved target layout image:
+    /// Builds the Neighborhood Cafe front lot from FrontLot data, following the approved target layout image:
     /// rectangular asphalt lot, centred two-column bay block (accessible + reserved on the cafe-side row),
     /// U-shaped red fire-lane curb with stencils, cafe and patio at the top, two-way entrance and pay sign at the bottom.
     /// TEMPORARY ART: primitive geometry only.
@@ -157,7 +157,7 @@ namespace Bootman.Game
             Shapes.Box("AwningL", cafe, new Vector3(-6.6f, 3.1f, -.6f), new Vector3(11f, .15f, 1.4f), awning, new Vector3(-15, 0, 0));
             Shapes.Box("AwningR", cafe, new Vector3(6.6f, 3.1f, -.6f), new Vector3(11f, .15f, 1.4f), awning, new Vector3(-15, 0, 0));
             Shapes.Box("SignBoard", cafe, new Vector3(0, 3.75f, -.1f), new Vector3(7f, .8f, .12f), Mats.Get("#1e6b3c", .4f));
-            Shapes.Text("SignText", cafe, new Vector3(0, 3.75f, -.2f), FrontLot.Property.ToUpperInvariant(), Color.white, .55f, 0, false);
+            Shapes.Text("SignText", cafe, new Vector3(0, 3.75f, -.2f), FrontLot.Property.ToUpperInvariant(), Color.white, .42f, 0, false);
             Shapes.Box("RoofUnitA", cafe, new Vector3(-6, 4.9f, 6), new Vector3(1.4f, .8f, 1.4f), Mats.Get("#b8b8b8", .3f, true));
             Shapes.Box("RoofUnitB", cafe, new Vector3(6, 4.9f, 6), new Vector3(1.4f, .8f, 1.4f), Mats.Get("#b8b8b8", .3f, true));
 

@@ -59,9 +59,9 @@ namespace Bootman.Domain
             Add(P("delivery", "Blocked delivery entrance", true, "The vehicle blocks the marked delivery access area.",
                 C("Parking position", "DELIVERY ACCESS OBSTRUCTED", "bad"), C("Ground markings", "KEEP CLEAR · NO PARKING", "bad"), C("Vehicle check", "Unattended vehicle", "neutral")));
             Add(P("deliveryOverstay", "Delivery parking over 30 minutes", true, "This delivery vehicle has exceeded the posted 30-minute limit and its grace period.",
-                C("Posted limit", "30 MIN UBER EATS DELIVERY", "neutral"), C("Parking duration", "52 minutes - limit exceeded", "bad"), C("Grace period", "15 min grace period ended", "bad")));
+                C("Posted limit", "30 MIN FOOD DELIVERY", "neutral"), C("Parking duration", "52 minutes - limit exceeded", "bad"), C("Grace period", "15 min grace period ended", "bad")));
             Add(P("deliveryValid", "Parking authorized", false, "This driver is picking up food and is within the 30-minute limit. Leave this vehicle.",
-                C("Space assignment", "30 MIN UBER EATS DELIVERY", "neutral"), C("Delivery check", "ACTIVE FOOD PICKUP", "good"), C("Parking duration", "12 MINUTES · WITHIN LIMIT", "good")));
+                C("Space assignment", "30 MIN FOOD DELIVERY", "neutral"), C("Delivery check", "ACTIVE FOOD PICKUP", "good"), C("Parking duration", "12 MINUTES · WITHIN LIMIT", "good")));
         }
 
         /// <summary>zoneCases from engine.js. Refill draws from these (delivery30 refills use its own list, see PatrolEngine).</summary>
