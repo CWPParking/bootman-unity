@@ -18,7 +18,7 @@ namespace Bootman.Game
 
         UIDocument _doc;
         VisualElement _root, _drag, _banner, _overlay, _controls, _bottom;
-        Label _time, _cups, _shots, _message, _distance, _power, _distanceChip, _bannerText, _hint;
+        Label _time, _cups, _shots, _message, _distance, _power, _distanceChip, _bannerText, _bannerSub, _hint;
         Slider _angle, _powerSlider; Button _throw, _mute;
         bool _dragging; int _pointer = -1; Vector2 _start;
 
@@ -95,7 +95,8 @@ namespace Bootman.Game
 
             _banner = PlateBox(8, 18); _banner.style.position = Position.Absolute; _banner.style.top = new Length(30, LengthUnit.Percent); _banner.style.alignSelf = Align.Center;
             _banner.style.left = new Length(50, LengthUnit.Percent); _banner.style.translate = new Translate(new Length(-50, LengthUnit.Percent), 0);
-            _bannerText = L("", 24, Brass, true); _bannerText.style.unityTextAlign = TextAnchor.MiddleCenter; _banner.Add(_bannerText); _banner.style.display = DisplayStyle.None; _banner.name = "pong-banner";
+            _bannerText = L("", 24, Brass, true); _bannerText.style.unityTextAlign = TextAnchor.MiddleCenter; _banner.Add(_bannerText);
+            _bannerSub = L("", 13, Cream, true); _bannerSub.style.unityTextAlign = TextAnchor.MiddleCenter; _bannerSub.style.marginTop = 2; _banner.Add(_bannerSub); _banner.style.display = DisplayStyle.None; _banner.name = "pong-banner";
             _root.Add(_banner);
 
             _distanceChip = S(L("", 13, NavyDeep, true), s => { s.position = Position.Absolute; s.backgroundColor = Cream; Radius(s, 8); Pad(s, 3, 8); Border(s, 1, Brass); });
@@ -106,7 +107,7 @@ namespace Bootman.Game
             _hint = S(L("PULL BACK  •  AIM  •  RELEASE", 13, Cream, true), s => { s.alignSelf = Align.Center; s.backgroundColor = Plate; Radius(s, 14); Pad(s, 5, 14); Border(s, 1.5f, Brass); s.marginBottom = 6; });
             _hint.pickingMode = PickingMode.Ignore; _bottom.Add(_hint);
 
-            _controls = PlateBox(6, 10); _controls.pickingMode = PickingMode.Position; _controls.style.marginBottom = 6;
+            _controls = PlateBox(6, 10); _controls.pickingMode = PickingMode.Position; _controls.style.marginBottom = 6; _controls.style.maxWidth = 420; _controls.style.width = new Length(100, LengthUnit.Percent); _controls.style.alignSelf = Align.Center;
             _angle = new Slider("Direction", -(float)PongGame.MaxAngle, (float)PongGame.MaxAngle) { name = "pong-angle" };
             _powerSlider = new Slider("Power", 0, 100) { name = "pong-power" };
             foreach (var sl in new[] { _angle, _powerSlider }) { sl.style.marginTop = 2; sl.style.marginBottom = 2; sl.labelElement.style.color = Cream; sl.labelElement.style.minWidth = 70; _controls.Add(sl); }
@@ -190,8 +191,9 @@ namespace Bootman.Game
 
         float _bannerUntil;
         public string BannerText => _banner.style.display == DisplayStyle.Flex ? _bannerText.text : null;
-        public void ShowBanner(string text, bool good, float seconds = 1.3f)
+        public void ShowBanner(string text, bool good, float seconds = 1.3f, string sub = null)
         {
+            _bannerSub.text = sub ?? ""; _bannerSub.style.display = string.IsNullOrEmpty(sub) ? DisplayStyle.None : DisplayStyle.Flex;
             _bannerText.text = text; _bannerText.style.color = good ? Brass : Mats.Hex("#ff9d8f");
             _banner.style.display = DisplayStyle.Flex; _bannerUntil = Time.unscaledTime + seconds;
         }

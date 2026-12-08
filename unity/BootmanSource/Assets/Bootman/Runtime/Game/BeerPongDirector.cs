@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Bootman.Contracts;
 using Bootman.Domain;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -12,17 +13,24 @@ namespace Bootman.Game
     /// scoring and miss feedback. This class only presents it: the dotted estimator and the live ball both sample
     /// PongGame.Position, so the preview always ends where the ball lands. Runs on unscaled time so the patrol, paused
     /// with Time.timeScale = 0 while the player is in the tavern, resumes exactly as it was left.
+    /// Implements IMiniGame: the host (the patrol, or BeerPongLocalHost in the standalone scene) supplies the pause
+    /// token, the personal-best records and the exit; this class never touches the patrol save or wallet.
     /// </summary>
-    public class BeerPongDirector : MonoBehaviour
+    public class BeerPongDirector : MonoBehaviour, IMiniGame
     {
+        public const string GameId = "pong";
         const float PullScale = .9f;           // panel units -> web SVG pull units
-        const int DotCount = 26, RingDots = 20;
+        const int DotCount = 26;
         public static string RecordsDirOverride; // tests use a temp folder
 
-        Action _onExit; bool _standalone;
-        PongGame _g; QuestRecords _records; QuestRecordStore _store; int _bestBefore;
+        bool _standalone, _exited;
+        IMiniGameHost _host; IDisposable _pauseToken; MiniGameResult _lastResult;
+        PongGame _g;
         Camera _cam; V.Built _room; PersonView _bootman; BeerPongHud _hud;
-        Transform _ball, _shadow; readonly Transform[] _dots = new Transform[DotCount]; readonly Transform[] _ring = new Transform[RingDots];
+        Transform _ball; GameObject _shadow, _landRing, _targetGlow, _launchRing, _band; readonly GameObject[] _cleared = new GameObject[6];
+        readonly Transform[] _dots = new Transform[DotCount];
+        const float LandRingSize = .35f; // ring core sits at 0.78 of the half-size: about the cup rim (0.135 m)
+        static readonly Color RingHit = new Color(1f, .82f, .25f, 1f), RingMiss = new Color(1f, .95f, .78f, .8f);
         UnityEngine.Rendering.AmbientMode _ambMode; Color _ambSky, _ambEq, _ambGround;
         int _seenSerial; bool _seenResolved; PongPhase _seenPhase;
         enum Post { None, Drop, Bounce }
@@ -35,9 +43,12 @@ namespace Bootman.Game
         public BeerPongHud Hud => _hud;
         public Camera Camera => _cam;
         public PersonView Bootman => _bootman;
-        public QuestRecords Records => _records;
+        public MiniGameResult LastResult => _lastResult;
+        public bool Exited => _exited;
+        public bool LandingRingOnTarget => _targetGlow.activeSelf;
+        public void Refit() { FitCamera(); _lastAspect = _cam.aspect; }
         public Vector3 BallLocal => _ball.localPosition;
-        public bool PreviewVisible => _dots[0].gameObject.activeSelf;
+        public bool PreviewVisible => _dots[1].gameObject.activeSelf;
         public Vector3 DotLocal(int i) => _dots[i].localPosition;
         public bool CupVisible(int i) => _room.Cups[i].activeSelf;
         public void TestStart() => StartRound();
@@ -48,15 +59,33 @@ namespace Bootman.Game
         public void TestExit() => DoExit();
         public void TestReplay() => Replay();
 
-        public static BeerPongDirector Open(Transform parent, Vector3 origin, Action onExit, bool standalone = false)
+        public string Id => GameId;
+
+        /// <summary>Opens the tavern for a host (the patrol). The host pauses/resumes the patrol and keeps the records.</summary>
+        public static BeerPongDirector Open(Transform parent, Vector3 origin, IMiniGameHost host, bool standalone = false)
         {
             var go = new GameObject("RedDoorBeerPong");
             if (parent != null) go.transform.SetParent(parent, false);
             go.transform.position = origin;
             var d = go.AddComponent<BeerPongDirector>();
-            d._onExit = onExit; d._standalone = standalone;
+            d._standalone = standalone;
             d.Build();
+            d.Begin(host);
             return d;
+        }
+
+        /// <summary>Opens the tavern without a patrol host: records go to the device file, onExit (or the FrontLot
+        /// scene when standalone) is the way out.</summary>
+        public static BeerPongDirector Open(Transform parent, Vector3 origin, Action onExit, bool standalone = false)
+            => Open(parent, origin, new BeerPongLocalHost(onExit, standalone, RecordsDirOverride), standalone);
+
+        public void Begin(IMiniGameHost host)
+        {
+            if (_host != null) return;
+            _host = host ?? new BeerPongLocalHost(null, _standalone, RecordsDirOverride);
+            _pauseToken = _host.Pause?.Pause("mini-game:" + GameId);
+            NewGame(); ShowReady();
+            FitCamera(); _lastAspect = _cam.aspect;
         }
 
         void Build()
@@ -66,18 +95,27 @@ namespace Bootman.Game
             RenderSettings.ambientSkyColor = new Color(.42f, .3f, .24f); RenderSettings.ambientEquatorColor = new Color(.34f, .24f, .18f); RenderSettings.ambientGroundColor = new Color(.14f, .09f, .07f);
 
             _room = V.Build(transform);
-            var key = Shapes.Node("KeyLight", transform, Vector3.zero, new Vector3(52, 24, 0)).AddComponent<Light>();
-            key.type = LightType.Directional; key.color = new Color(1f, .84f, .66f); key.intensity = .5f; key.shadows = LightShadows.None;
+            // Warm overhead key with soft shadows (the room shell does not cast, so it reads as the pendant lamps)
+            var key = Shapes.Node("KeyLight", transform, Vector3.zero, new Vector3(68, 18, 0)).AddComponent<Light>();
+            key.type = LightType.Directional; key.color = new Color(1f, .82f, .62f); key.intensity = .85f; key.shadows = LightShadows.Soft; key.shadowStrength = .7f;
 
             _bootman = PersonView.Build(transform, PersonView.Look.Bootman);
             _bootman.transform.localPosition = new Vector3(-.22f, 0, V.TableNear - .5f);
 
             var ballMat = Mats.Get("#f8f6ee", .75f);
             _ball = Shapes.Ball("PongBall", transform, Vector3.zero, Vector3.one * V.BallR * 2, ballMat).transform;
-            _shadow = Shapes.Ball("BallShadow", transform, Vector3.zero, new Vector3(.09f, .002f, .09f), Mats.Get("#0a1414", .05f)).transform;
+            _shadow = BeerPongArt.FlatDecal("BallShadow", transform, Vector3.zero, Vector2.one * .16f, BeerPongArt.SoftDisc, new Color(0, .04f, .04f, .6f), 1);
+            _landRing = BeerPongArt.FlatDecal("LandingRing", transform, Vector3.zero, Vector2.one * LandRingSize, BeerPongArt.Ring, RingMiss, 3);
+            _targetGlow = BeerPongArt.FlatDecal("TargetCupGlow", transform, Vector3.zero, Vector2.one * .44f, BeerPongArt.Ring, RingHit, 2);
+            _launchRing = BeerPongArt.FlatDecal("LaunchRing", transform, new Vector3(0, V.TableTop + .008f, 0), Vector2.one * .3f, BeerPongArt.Ring, RingHit, 2);
+            _band = BeerPongArt.FlatDecal("PullBand", transform, Vector3.zero, new Vector2(.2f, .5f), BeerPongArt.Band, new Color(1f, .8f, .3f, .85f), 2);
+            for (int i = 0; i < 6; i++)
+            {
+                _cleared[i] = BeerPongArt.FlatDecal("ClearedCupMark", transform, new Vector3((float)PongGame.Cups[i].X, V.TableTop + .007f, (float)PongGame.Cups[i].Y), Vector2.one * .26f, BeerPongArt.DashRing, new Color(1f, .96f, .8f, .55f), 1);
+                _cleared[i].SetActive(false);
+            }
             var dotMat = Mats.Get(Mats.Hex("#ffe08a"), .2f, false, true);
             for (int i = 0; i < DotCount; i++) _dots[i] = Shapes.Ball("ArcDot", transform, Vector3.zero, Vector3.one * .026f, dotMat).transform;
-            for (int i = 0; i < RingDots; i++) _ring[i] = Shapes.Ball("RingDot", transform, Vector3.zero, Vector3.one * .02f, dotMat).transform;
 
             var camGo = new GameObject("PongCamera"); camGo.transform.SetParent(transform, false);
             _cam = camGo.AddComponent<Camera>();
@@ -93,14 +131,11 @@ namespace Bootman.Game
             _hud.Exit += DoExit; _hud.Key += OnKey;
             _hud.SetMute(Sfx.Muted);
 
-            _store = new QuestRecordStore(RecordsDirOverride);
-            _records = _store.Load();
-            NewGame(); ShowReady();
-            FitCamera(); _lastAspect = _cam.aspect;
         }
 
         void OnDestroy()
         {
+            _pauseToken?.Dispose(); _pauseToken = null;
             RenderSettings.ambientMode = _ambMode; RenderSettings.ambientSkyColor = _ambSky; RenderSettings.ambientEquatorColor = _ambEq; RenderSettings.ambientGroundColor = _ambGround;
         }
 
@@ -137,16 +172,15 @@ namespace Bootman.Game
         void NewGame()
         {
             _g = new PongGame(); _seenSerial = 0; _seenResolved = false; _seenPhase = _g.Phase; _post = Post.None; _releaseT = 99f;
-            for (int i = 0; i < _room.Cups.Length; i++) { _room.Cups[i].SetActive(true); _room.Cups[i].transform.localScale = Vector3.one; _clearedAt[i] = -1; var p = PongGame.Cups[i]; _room.Cups[i].transform.localPosition = new Vector3((float)p.X, V.TableTop + .005f, (float)p.Y); }
-            _bestBefore = _records.Get("pong")?.Best ?? 0;
+            for (int i = 0; i < _room.Cups.Length; i++) { _cleared[i].SetActive(false); _room.Cups[i].SetActive(true); _room.Cups[i].transform.localScale = Vector3.one; _clearedAt[i] = -1; var p = PongGame.Cups[i]; _room.Cups[i].transform.localPosition = new Vector3((float)p.X, V.TableTop + .005f, (float)p.Y); }
         }
 
         void ShowReady()
         {
-            var q = SideQuests.Get("pong"); var r = _records.Get("pong");
+            var q = SideQuests.Get(GameId); int best = _host.BestScore(GameId), played = _host.TimesPlayed(GameId);
             _hud.SetPlayVisible(false);
             _hud.ShowCard(q.Title.ToUpperInvariant(), q.Place.ToUpperInvariant() + " · " + q.Tag, q.Rule + $" Six cups, ten shots, {q.Seconds} seconds.",
-                r.Played > 0 ? $"Best: {r.Best / PongGame.PointsPerCup} of 6 cups · Rounds played: {r.Played}" : "First visit. The regulars are watching.",
+                played > 0 ? $"Best: {best / PongGame.PointsPerCup} of 6 cups · Rounds played: {played}" : "First visit. The regulars are watching.",
                 new SheetButton { Label = "START  ▶", Style = ButtonStyle.Gold, OnClick = StartRound },
                 new SheetButton { Label = _standalone ? "EXIT" : "BACK TO PATROL", Style = ButtonStyle.Secondary, OnClick = DoExit });
         }
@@ -162,21 +196,40 @@ namespace Bootman.Game
 
         void ShowDone()
         {
-            var r = _records.Get("pong"); bool cleared = _g.CupsLeft == 0, newBest = _g.Score > _bestBefore && _g.Score > 0;
+            bool cleared = _g.CupsLeft == 0, newBest = _lastResult != null && _lastResult.NewBest && _g.Score > 0;
+            int best = Mathf.Max(_host.BestScore(GameId), _g.Score), played = _host.TimesPlayed(GameId);
             _hud.SetPlayVisible(false);
             _hud.ShowCard(cleared ? "TABLE CLEARED!" : "ROUND OVER", "RED DOOR BEER PONG",
                 $"{_g.CupsCleared} of 6 cups cleared. {_g.Result}",
-                (newBest ? "NEW BEST!  " : "") + $"Best: {r.Best / PongGame.PointsPerCup} of 6 cups · Rounds played: {r.Played}",
+                (newBest ? "NEW BEST!  " : "") + $"Best: {best / PongGame.PointsPerCup} of 6 cups · Rounds played: {played}",
                 new SheetButton { Label = "REPLAY", Style = ButtonStyle.Gold, OnClick = Replay },
                 new SheetButton { Label = _standalone ? "EXIT" : "RETURN TO PATROL", Style = ButtonStyle.Secondary, OnClick = DoExit });
         }
 
+        MiniGameResult MakeResult(MiniGameOutcome outcome) => new MiniGameResult
+        {
+            GameId = GameId, Outcome = outcome, Score = _g.Score, MaxScore = PongGame.CupCount * PongGame.PointsPerCup, RulesId = PongGame.RulesId,
+            Summary = outcome == MiniGameOutcome.Finished ? $"{_g.CupsCleared} of 6 cups cleared" : "Left the table mid-round"
+        };
+
+        /// <summary>A finished round is recorded once, when it ends (before the results card), so every replay counts.</summary>
+        void RecordRound()
+        {
+            if (_g.Recorded) return;
+            _g.Recorded = true;
+            var r = MakeResult(MiniGameOutcome.Finished); r.NewBest = _host.Record(r); _lastResult = r;
+        }
+
         void DoExit()
         {
-            // Leaving mid-round abandons it (nothing recorded), as in the web game. The patrol resumes untouched.
-            _hud.CancelDrag();
-            if (_onExit != null) { _onExit(); return; }
-            if (_standalone && Application.CanStreamedLevelBeLoaded("FrontLot")) SceneManager.LoadScene("FrontLot");
+            // Leaving mid-round (even with the ball in the air) abandons it: nothing is recorded, as in the web game.
+            // The host is told exactly once; it destroys the tavern and resumes the patrol untouched.
+            if (_exited) return;
+            _exited = true; _hud.CancelDrag();
+            var result = _g.Phase == PongPhase.Done && _lastResult != null ? _lastResult : MakeResult(MiniGameOutcome.Abandoned);
+            if (result.Outcome == MiniGameOutcome.Abandoned) result.Score = 0;
+            _pauseToken?.Dispose(); _pauseToken = null;
+            _host.Exit(result);
         }
 
         // ---------------------------------------------------------------- input
@@ -213,10 +266,11 @@ namespace Bootman.Game
 
         void Update()
         {
+            if (_host == null || _exited) return;
             float dt = Mathf.Min(Time.unscaledDeltaTime, .1f); _clock += dt;
             if (_cam.aspect != _lastAspect) { _lastAspect = _cam.aspect; FitCamera(); }
             _g.Step(dt);
-            if (_records.Record(_g)) _store.Save(_records);
+            if (_g.Phase == PongPhase.Done) RecordRound();
 
             if (_g.Flight != null && _g.ShotSerial != _seenSerial) { _seenSerial = _g.ShotSerial; _seenResolved = false; _post = Post.None; }
             if (_g.Flight != null && _g.Flight.Resolved && !_seenResolved) { _seenResolved = true; StartPost(); }
@@ -247,7 +301,7 @@ namespace Bootman.Game
             {
                 var c = PongGame.Cups[s.Cup]; _post = Post.Drop; _dropFrom = land; _dropTo = new Vector3((float)c.X, V.TableTop + .03f + V.BallR, (float)c.Y);
                 Sfx.Play("cup");
-                _hud.ShowBanner(s.MissDistance < .035 ? "PERFECT ARC" : "GREAT SHOT!", true);
+                _hud.ShowBanner(s.MissDistance < .035 ? "PERFECT ARC!" : "GREAT SHOT!", true, 1.3f, $"POWER  {Mathf.RoundToInt((float)s.Power * 100)}%");
                 return;
             }
             _post = Post.Bounce; _postPos = land;
@@ -276,27 +330,60 @@ namespace Bootman.Game
                 _postT += dt; float k = Mathf.Clamp01(_postT / .28f);
                 pos = Vector3.Lerp(_dropFrom, _dropTo, k * k);
             }
-            else if (_post == Post.Bounce)
-            {
-                _postT += dt; _postVel.y -= 9.81f * dt; _postPos += _postVel * dt;
-                bool overTable = Mathf.Abs(_postPos.x) < V.FeltHalfWidth && _postPos.z > V.TableNear && _postPos.z < V.TableFar && _postPos.y > V.TableTop - .05f;
-                float floor = (overTable ? V.TableTop : 0) + V.BallR;
-                if (_postPos.y < floor && _postVel.y < 0)
-                {
-                    _postPos.y = floor;
-                    if (-_postVel.y > .6f) Sfx.Play("table", Mathf.Clamp01(-_postVel.y / 4));
-                    _postVel.y = -_postVel.y * .45f; _postVel.x *= .7f; _postVel.z *= .7f;
-                }
-                pos = _postPos;
-            }
+            else if (_post == Post.Bounce) { _postT += dt; for (int i = 0; i < 4; i++) StepBounce(dt / 4); pos = _postPos; }
             else pos = Rest();
             _ball.gameObject.SetActive(show); _ball.localPosition = pos;
             bool overFelt = Mathf.Abs(pos.x) < V.FeltHalfWidth && pos.z > V.TableNear && pos.z < V.TableFar;
             float ground = overFelt ? V.TableTop + .008f : .01f, h = Mathf.Max(0, pos.y - ground);
-            _shadow.gameObject.SetActive(show && _post != Post.Drop);
-            _shadow.localPosition = new Vector3(pos.x, ground, pos.z);
-            float sc = Mathf.Lerp(.09f, .04f, Mathf.Clamp01(h / 1.2f)); _shadow.localScale = new Vector3(sc, .002f, sc);
+            _shadow.SetActive(show && _post != Post.Drop);
+            _shadow.transform.localPosition = new Vector3(pos.x, ground, pos.z);
+            float sc = Mathf.Lerp(.17f, .3f, Mathf.Clamp01(h / 1.2f)); _shadow.transform.localScale = new Vector3(sc, sc, 1);
+            BeerPongArt.SetTint(_shadow, new Color(0, .04f, .04f, Mathf.Lerp(.65f, .22f, Mathf.Clamp01(h / 1.2f))));
         }
+
+        /// <summary>Presentation-only bounce of a ball that has already been scored as a miss by PongGame. Upright cups
+        /// are solid (capped) here, so a ricochet can never look like it dropped into a cup that did not score.</summary>
+        void StepBounce(float dt)
+        {
+            var before = _postPos;
+            _postVel.y -= (float)PongGame.Gravity * dt; _postPos += _postVel * dt;
+            for (int i = 0; i < PongGame.Cups.Length; i++)
+            {
+                if (!_g.CupsUp[i]) continue;
+                var c = PongGame.Cups[i]; float dx = _postPos.x - (float)c.X, dz = _postPos.z - (float)c.Y, dist = Mathf.Sqrt(dx * dx + dz * dz);
+                float top = V.RimY + V.BallR; if (_postPos.y >= top || _postPos.y < V.TableTop) continue;
+                float r = Mathf.Lerp(V.CupBottomR, V.CupTopR, Mathf.Clamp01((_postPos.y - V.TableTop) / V.CupHeight)) + V.BallR;
+                if (dist >= r) continue;
+                var n = dist > 1e-4f ? new Vector3(dx / dist, 0, dz / dist) : new Vector3(0, 0, -1);
+                if (before.y >= top - .01f && _postVel.y < 0)
+                {   // came down onto the rim / mouth: pop up and away
+                    _postPos.y = top; _postVel.y = -_postVel.y * .45f; _postVel += n * .9f;
+                }
+                else
+                {   // side of the cup
+                    _postPos.x = (float)c.X + n.x * r; _postPos.z = (float)c.Y + n.z * r;
+                    float vn = Vector3.Dot(_postVel, n); if (vn < 0) _postVel -= n * vn * 1.5f;
+                }
+                if (_postVel.magnitude > .8f && _clock - _lastRimSfx > .12f) { _lastRimSfx = _clock; Sfx.Play("rim", .6f); }
+            }
+            bool wasOver = Mathf.Abs(before.x) < V.FeltHalfWidth && before.z > V.TableNear && before.z < V.TableFar;
+            if (wasOver && _postPos.y < V.TableTop + V.RailHeight + V.BallR * .5f)
+            {   // the raised rail keeps a low ball on the table
+                float lim = V.FeltHalfWidth - V.BallR;
+                if (Mathf.Abs(_postPos.x) > lim) { _postPos.x = Mathf.Sign(_postPos.x) * lim; _postVel.x *= -.5f; }
+                if (_postPos.z > V.TableFar - V.BallR) { _postPos.z = V.TableFar - V.BallR; _postVel.z *= -.5f; }
+                if (_postPos.z < V.TableNear + V.BallR) { _postPos.z = V.TableNear + V.BallR; _postVel.z *= -.5f; }
+            }
+            bool overTable = Mathf.Abs(_postPos.x) < V.FeltHalfWidth && _postPos.z > V.TableNear && _postPos.z < V.TableFar && _postPos.y > V.TableTop - .05f;
+            float floor = (overTable ? V.TableTop : 0) + V.BallR;
+            if (_postPos.y < floor && _postVel.y < 0)
+            {
+                _postPos.y = floor;
+                if (-_postVel.y > .6f) Sfx.Play("table", Mathf.Clamp01(-_postVel.y / 4));
+                _postVel.y = -_postVel.y * .55f; _postVel.x *= .8f; _postVel.z *= .8f;
+            }
+        }
+        float _lastRimSfx;
 
         void UpdatePreview()
         {
@@ -308,10 +395,30 @@ namespace Bootman.Game
                 if (show) _dots[i].localPosition = V.W(PongGame.Position(s, s.Duration * i / (DotCount - 1)));
             }
             var land = V.W(s.Landing);
-            for (int i = 0; i < RingDots; i++)
+            int target = -1;
+            for (int i = 0; i < PongGame.Cups.Length && target < 0; i++)
             {
-                _ring[i].gameObject.SetActive(show);
-                float a = i / (float)RingDots * Mathf.PI * 2; _ring[i].localPosition = land + new Vector3(Mathf.Cos(a) * .135f, .004f, Mathf.Sin(a) * .135f);
+                double gx = s.Landing.X - PongGame.Cups[i].X, gy = s.Landing.Y - PongGame.Cups[i].Y;
+                if (_g.CupsUp[i] && Math.Sqrt(gx * gx + gy * gy) <= PongGame.HitRadius) target = i;
+            }
+            // Landing ring at the rim plane, where the estimator (and the ball) ends; gold when it sits in a cup's mouth,
+            // with a glow ring on the felt round that cup, as in the renderings.
+            float pulse = 1 + Mathf.Sin(_clock * 7f) * .04f;
+            _landRing.SetActive(show); _landRing.transform.localPosition = land + Vector3.up * .006f;
+            _landRing.transform.localScale = Vector3.one * LandRingSize * (target >= 0 ? pulse : 1);
+            BeerPongArt.SetTint(_landRing, target >= 0 ? RingHit : RingMiss);
+            _targetGlow.SetActive(show && target >= 0);
+            if (target >= 0) _targetGlow.transform.localPosition = new Vector3((float)PongGame.Cups[target].X, V.TableTop + .009f, (float)PongGame.Cups[target].Y);
+            // Launch ring under the resting ball and the pull-back band (longer pull = more power), opposite the aim
+            bool aiming = _g.Phase == PongPhase.Playing && _g.Flight == null;
+            _launchRing.SetActive(aiming); _band.SetActive(aiming && _g.Dragging);
+            if (_g.Dragging)
+            {
+                float len = .2f + (float)_g.Power * .75f, yaw = (float)_g.Angle;
+                var back = Quaternion.Euler(0, yaw, 0) * Vector3.back;
+                _band.transform.localPosition = new Vector3(0, V.TableTop + .01f, 0) + back * (len / 2 + .08f);
+                _band.transform.localRotation = Quaternion.Euler(0, yaw + 180, 0) * Quaternion.Euler(90, 0, 0);
+                _band.transform.localScale = new Vector3(.2f, len, 1);
             }
             _hud.SetDistanceChip(show ? _cam.WorldToScreenPoint(transform.TransformPoint(land + Vector3.up * .2f)) : (Vector3?)null, PongGame.Feet(s.Range));
         }
@@ -322,7 +429,7 @@ namespace Bootman.Game
             {
                 var cup = _room.Cups[i];
                 if (_g.CupsUp[i]) continue;
-                if (_clearedAt[i] < 0) _clearedAt[i] = _clock;
+                if (_clearedAt[i] < 0) { _clearedAt[i] = _clock; _cleared[i].SetActive(true); }
                 float k = Mathf.Clamp01((_clock - _clearedAt[i] - .3f) / .45f);
                 if (k >= 1) { cup.SetActive(false); continue; }
                 cup.transform.localScale = new Vector3(1 + k * .15f, 1 - k, 1 + k * .15f);

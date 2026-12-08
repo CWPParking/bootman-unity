@@ -1,7 +1,7 @@
 {
     "name": "Bootman.Tests.PlayMode",
     "rootNamespace": "Bootman.Tests",
-    "references": ["Bootman.Domain", "Bootman.Game", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "references": ["Bootman.Domain", "Bootman.Contracts", "Bootman.Game", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

@@ -16,6 +16,7 @@ namespace Bootman.Game
         public const float TableTop = .76f, CupHeight = .30f, CupTopR = .12f, CupBottomR = .085f, BallR = .05f;
         public const float TableNear = -.15f, TableFar = 3.35f, FeltHalfWidth = .98f;
         public static float RimY => TableTop + CupHeight;
+        public const string FeltLogoPath = "Art/beerpong-felt-logo"; public const float FeltLogoZ = .95f, RailHeight = .06f;
 
         public static Vector3 W(PongVec p) => new Vector3((float)p.X, RimY + (float)p.Z, (float)p.Y);
 
@@ -43,29 +44,26 @@ namespace Bootman.Game
 
         static void Room(Transform root, Built b)
         {
-            var wood = Mats.Get("#4a2e1e", .35f); var brick = Mats.Get("#7b3a2b", .08f); var mortar = Mats.Get("#5d2b20", .05f);
-            var panel = Mats.Get("#3a2216", .45f); var ceiling = Mats.Get("#22170f", .1f);
-            Shapes.Box("Floor", root, new Vector3(0, -.05f, 1.6f), new Vector3(9.2f, .1f, 11.5f), wood);
-            for (int i = -4; i <= 4; i++) Shapes.Box("FloorBoard", root, new Vector3(i * 1.05f, .002f, 1.6f), new Vector3(.02f, .004f, 11.5f), Mats.Get("#2f1d12", .3f));
-            Shapes.Box("Rug", root, new Vector3(0, .006f, 1.6f), new Vector3(3.4f, .01f, 5.2f), Mats.Get("#6b2323", .05f));
-            Shapes.Box("RugBorder", root, new Vector3(0, .004f, 1.6f), new Vector3(3.7f, .01f, 5.5f), Mats.Get("#c49a52", .05f));
-            Shapes.Box("Ceiling", root, new Vector3(0, 3.85f, 1.6f), new Vector3(9.2f, .1f, 11.5f), ceiling);
-            for (int i = 0; i < 4; i++) Shapes.Box("Beam", root, new Vector3(0, 3.72f, -1.2f + i * 2.2f), new Vector3(9.2f, .18f, .22f), panel);
+            const float w = 9.2f, d = 11.5f, h = 3.8f, brickU = 1.0f, brickV = .64f;
+            var panel = BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#5a3420"), new Vector2(6, 1), .45f);
+            var beam = BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#4a2a1a"), new Vector2(1, 6), .3f);
+            var ceiling = Mats.Get("#22170f", .1f);
+            var shell = new List<GameObject>();
+            shell.Add(Shapes.Box("Floor", root, new Vector3(0, -.05f, 1.6f), new Vector3(w, .1f, d), BeerPongArt.Textured(BeerPongArt.Planks, Mats.Hex("#a8683c"), new Vector2(6, 4), .5f)));
+            Shapes.Box("Rug", root, new Vector3(.3f, .006f, 1.6f), new Vector3(4.2f, .012f, 6.2f), BeerPongArt.Textured(BeerPongArt.Rug, Color.white, Vector2.one, .05f));
+            shell.Add(Shapes.Box("Ceiling", root, new Vector3(0, 3.85f, 1.6f), new Vector3(w, .1f, d), ceiling));
+            for (int i = 0; i < 4; i++) shell.Add(Shapes.Box("Beam", root, new Vector3(0, 3.72f, -1.2f + i * 2.2f), new Vector3(w, .18f, .22f), beam));
 
-            // Back wall (brick) with the red door and neon
-            Shapes.Box("BackWall", root, new Vector3(0, 1.9f, 6.1f), new Vector3(9.2f, 3.8f, .2f), brick);
-            Shapes.Box("LeftWall", root, new Vector3(-4.6f, 1.9f, 1.6f), new Vector3(.2f, 3.8f, 11.5f), brick);
-            Shapes.Box("RightWall", root, new Vector3(4.6f, 1.9f, 1.6f), new Vector3(.2f, 3.8f, 11.5f), brick);
-            for (int r = 0; r < 12; r++)
-            {
-                float y = 1.15f + r * .22f;
-                Shapes.Box("Mortar", root, new Vector3(0, y, 5.995f), new Vector3(9.2f, .02f, .01f), mortar);
-                Shapes.Box("Mortar", root, new Vector3(-4.495f, y, 1.6f), new Vector3(.01f, .02f, 11.5f), mortar);
-                Shapes.Box("Mortar", root, new Vector3(4.495f, y, 1.6f), new Vector3(.01f, .02f, 11.5f), mortar);
-            }
-            Shapes.Box("WainscotBack", root, new Vector3(0, .55f, 5.98f), new Vector3(9.2f, 1.1f, .06f), panel);
-            Shapes.Box("WainscotLeft", root, new Vector3(-4.47f, .55f, 1.6f), new Vector3(.06f, 1.1f, 11.5f), panel);
-            Shapes.Box("WainscotRight", root, new Vector3(4.47f, .55f, 1.6f), new Vector3(.06f, 1.1f, 11.5f), panel);
+            // Brick walls (procedural running bond), dark wood wainscot below
+            shell.Add(Shapes.Box("BackWall", root, new Vector3(0, 1.9f, 6.1f), new Vector3(w, h, .2f), BeerPongArt.Textured(BeerPongArt.Brick, Color.white, new Vector2(w / brickU, h / brickV), .08f)));
+            var sideBrick = BeerPongArt.Textured(BeerPongArt.Brick, Color.white, new Vector2(d / brickU, h / brickV), .08f);
+            shell.Add(Shapes.Box("LeftWall", root, new Vector3(-4.6f, 1.9f, 1.6f), new Vector3(.2f, h, d), sideBrick));
+            shell.Add(Shapes.Box("RightWall", root, new Vector3(4.6f, 1.9f, 1.6f), new Vector3(.2f, h, d), sideBrick));
+            shell.Add(Shapes.Box("WainscotBack", root, new Vector3(0, .55f, 5.98f), new Vector3(w, 1.1f, .06f), panel));
+            shell.Add(Shapes.Box("WainscotLeft", root, new Vector3(-4.47f, .55f, 1.6f), new Vector3(.06f, 1.1f, d), panel));
+            shell.Add(Shapes.Box("WainscotRight", root, new Vector3(4.47f, .55f, 1.6f), new Vector3(.06f, 1.1f, d), panel));
+            Shapes.Box("ChairRailBack", root, new Vector3(0, 1.12f, 5.95f), new Vector3(w, .06f, .1f), beam);
+            foreach (var g in shell) BeerPongArt.NoShadows(g); // the key light shines "through" the room shell
 
             var door = Shapes.Node("RedDoor", root, new Vector3(1.4f, 0, 5.95f)).transform;
             Shapes.Box("Frame", door, new Vector3(0, 1.2f, 0), new Vector3(1.4f, 2.45f, .1f), Mats.Get("#2b140c", .4f));
@@ -76,6 +74,8 @@ namespace Bootman.Game
             Shapes.Box("NeonBack", root, new Vector3(-1.25f, 2.75f, 5.97f), new Vector3(2.3f, .7f, .05f), Mats.Get("#1c0d10", .3f));
             Shapes.Text("Neon", root, new Vector3(-1.25f, 2.78f, 5.93f), "RED DOOR", Mats.Hex("#ff3d3d"), .26f, 0, false);
             Shapes.Text("NeonTag", root, new Vector3(-1.25f, 2.5f, 5.93f), "LINE IT UP. LET IT FLY.", Mats.Hex("#f4b7a4"), .07f, 0, false);
+            BeerPongArt.Billboard("NeonHalo", root, new Vector3(-1.25f, 2.72f, 5.9f), new Vector2(3.6f, 1.7f), BeerPongArt.SoftDisc, new Color(1f, .18f, .16f, .38f));
+            BeerPongArt.Billboard("DoorGlow", root, new Vector3(1.4f, 1.7f, 5.8f), new Vector2(1.6f, 1.5f), BeerPongArt.SoftDisc, new Color(1f, .7f, .35f, .16f));
             b.Lights.Add(PointLight(root, "NeonGlow", new Vector3(-1.25f, 2.7f, 5.3f), new Color(1f, .25f, .22f), 3.2f, 1.4f));
 
             // Right wall: dartboard, framed picture, red booth
@@ -100,7 +100,9 @@ namespace Bootman.Game
                 Shapes.Cyl("Shade", lamp, new Vector3(0, 2.55f, 0), .46f, .16f, Mats.Get("#1f2a26", .6f, true));
                 Shapes.Cyl("ShadeTop", lamp, new Vector3(0, 2.66f, 0), .22f, .08f, Mats.Get("#1f2a26", .6f, true));
                 Shapes.Ball("Bulb", lamp, new Vector3(0, 2.46f, 0), Vector3.one * .15f, Mats.Get(new Color(1f, .85f, .55f), .9f, false, true));
-                b.Lights.Add(PointLight(lamp, "LampLight", new Vector3(0, 2.3f, 0), new Color(1f, .8f, .55f), 4.5f, 1.7f));
+                BeerPongArt.Billboard("LampHalo", lamp, new Vector3(0, 2.44f, -.02f), new Vector2(1.1f, .9f), BeerPongArt.SoftDisc, new Color(1f, .8f, .5f, .3f));
+                BeerPongArt.FlatDecal("LampPool", lamp, new Vector3(0, TableTop + .004f, 0), new Vector2(1.7f, 1.5f), BeerPongArt.SoftDisc, new Color(1f, .9f, .6f, .1f), -2);
+                b.Lights.Add(PointLight(lamp, "LampLight", new Vector3(0, 2.3f, 0), new Color(1f, .8f, .55f), 4.5f, 2.1f));
             }
         }
 
@@ -113,7 +115,7 @@ namespace Bootman.Game
 
         static void Bar(Transform root)
         {
-            var dark = Mats.Get("#3b2014", .55f); var top = Mats.Get("#6b3b20", .7f); var brass = Mats.Get("#c9a24a", .8f, true);
+            var dark = BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#553020"), new Vector2(1, 5), .5f); var top = BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#96552e"), new Vector2(1, 5), .75f); var brass = Mats.Get("#c9a24a", .8f, true);
             Shapes.Box("BarCounter", root, new Vector3(-3.55f, .53f, 2.1f), new Vector3(.9f, 1.06f, 6.4f), dark);
             Shapes.Box("BarTop", root, new Vector3(-3.5f, 1.09f, 2.1f), new Vector3(1.05f, .06f, 6.5f), top);
             Shapes.Box("FootRail", root, new Vector3(-3.05f, .22f, 2.1f), new Vector3(.04f, .04f, 6.2f), brass);
@@ -155,26 +157,31 @@ namespace Bootman.Game
         static void Table(Transform root)
         {
             float len = TableFar - TableNear, mid = (TableNear + TableFar) / 2;
-            var wood = Mats.Get("#6b3a20", .6f); var woodDark = Mats.Get("#3e2113", .5f); var brass = Mats.Get("#caa24c", .85f, true);
+            var wood = BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#9a5530"), new Vector2(1, 4), .65f); var woodEnd = BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#9a5530"), new Vector2(4, 1), .65f); var woodDark = BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#5a301c"), new Vector2(1, 3), .5f); var brass = Mats.Get("#caa24c", .85f, true);
             var t = Shapes.Node("PongTable", root, Vector3.zero).transform;
-            Shapes.Box("Felt", t, new Vector3(0, TableTop - .005f, mid), new Vector3(FeltHalfWidth * 2, .02f, len), Mats.Get("#16615b", .06f));
+            Shapes.Box("Felt", t, new Vector3(0, TableTop - .005f, mid), new Vector3(FeltHalfWidth * 2, .02f, len), BeerPongArt.Textured(BeerPongArt.Felt, Mats.Hex("#1b7a72"), new Vector2(5, 9), .04f));
             Shapes.Box("Bed", t, new Vector3(0, TableTop - .07f, mid), new Vector3(FeltHalfWidth * 2 + .3f, .12f, len + .3f), wood);
             Shapes.Box("Apron", t, new Vector3(0, TableTop - .2f, mid), new Vector3(FeltHalfWidth * 2 + .22f, .16f, len + .22f), woodDark);
             // Raised rail around the felt
             float rw = .13f, rh = .07f, x = FeltHalfWidth + rw / 2;
             Shapes.Box("RailL", t, new Vector3(-x, TableTop + rh / 2 - .01f, mid), new Vector3(rw, rh, len + rw * 2), wood);
             Shapes.Box("RailR", t, new Vector3(x, TableTop + rh / 2 - .01f, mid), new Vector3(rw, rh, len + rw * 2), wood);
-            Shapes.Box("RailFar", t, new Vector3(0, TableTop + rh / 2 - .01f, TableFar + rw / 2), new Vector3(FeltHalfWidth * 2, rh, rw), wood);
-            Shapes.Box("RailNear", t, new Vector3(0, TableTop + rh / 2 - .01f, TableNear - rw / 2), new Vector3(FeltHalfWidth * 2, rh, rw), wood);
+            Shapes.Box("RailFar", t, new Vector3(0, TableTop + rh / 2 - .01f, TableFar + rw / 2), new Vector3(FeltHalfWidth * 2, rh, rw), woodEnd);
+            Shapes.Box("RailNear", t, new Vector3(0, TableTop + rh / 2 - .01f, TableNear - rw / 2), new Vector3(FeltHalfWidth * 2, rh, rw), woodEnd);
             foreach (var cx in new[] { -x, x }) foreach (var cz in new[] { TableNear - rw / 2, TableFar + rw / 2 })
                     Shapes.Box("BrassCorner", t, new Vector3(cx, TableTop + rh / 2, cz), new Vector3(rw + .02f, rh + .02f, rw + .02f), brass);
             foreach (var lx in new[] { -FeltHalfWidth + .05f, FeltHalfWidth - .05f }) foreach (var lz in new[] { TableNear + .15f, mid, TableFar - .15f })
                     Shapes.Box("Leg", t, new Vector3(lx, (TableTop - .28f) / 2, lz), new Vector3(.12f, TableTop - .28f, .12f), woodDark);
-            // Felt markings (as in the web table art): centre line, cross line, side guides, distance ticks
-            var line = Mats.Get(new Color(.72f, .85f, .75f), .1f);
-            Shapes.Box("CentreLine", t, new Vector3(0, TableTop + .006f, mid), new Vector3(.012f, .002f, len - .1f), line);
-            Shapes.Box("CrossLine", t, new Vector3(0, TableTop + .006f, 1.3f), new Vector3(FeltHalfWidth * 2 - .1f, .002f, .012f), line);
-            Shapes.Text("FeltTitle", t, new Vector3(0, TableTop + .008f, .95f), "THE BOOTMAN", Mats.Hex("#e8c46a"), .16f);
+            // Felt markings as in the renderings: a cream border line inset from the rail and the Bootman mark mid-table
+            var line = Mats.Get(new Color(.86f, .82f, .62f), .1f);
+            float inset = .09f, ly = TableTop + .006f, lw = .012f;
+            Shapes.Box("BorderL", t, new Vector3(-FeltHalfWidth + inset, ly, mid), new Vector3(lw, .002f, len - inset * 2), line);
+            Shapes.Box("BorderR", t, new Vector3(FeltHalfWidth - inset, ly, mid), new Vector3(lw, .002f, len - inset * 2), line);
+            Shapes.Box("BorderNear", t, new Vector3(0, ly, TableNear + inset), new Vector3(FeltHalfWidth * 2 - inset * 2, .002f, lw), line);
+            Shapes.Box("BorderFar", t, new Vector3(0, ly, TableFar - inset), new Vector3(FeltHalfWidth * 2 - inset * 2, .002f, lw), line);
+            var logo = Resources.Load<Texture2D>(FeltLogoPath);
+            if (logo != null) BeerPongArt.FlatDecal("FeltLogo", t, new Vector3(0, TableTop + .0075f, FeltLogoZ), new Vector2(1.3f, .65f), logo, new Color(.95f, .9f, .72f, .9f), -1);
+            else Shapes.Text("FeltTitle", t, new Vector3(0, TableTop + .008f, FeltLogoZ), "THE BOOTMAN", Mats.Hex("#e8c46a"), .16f);
             foreach (var (d, label) in new[] { (.9144f, "3 ft"), (1.8288f, "6 ft") })
             {
                 Shapes.Box("Tick", t, new Vector3(x, TableTop + rh - .005f, d), new Vector3(rw, .004f, .015f), Mats.Get("#f2e6c8", .2f));
