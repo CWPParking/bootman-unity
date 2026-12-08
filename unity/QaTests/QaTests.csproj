@@ -13,11 +13,12 @@
     <Compile Include="$(DomainDir)/**/*.cs" />
     <Compile Include="../BootmanSource/Assets/Bootman/Runtime/Contracts/**/*.cs" />
     <Compile Include="Patrol/**/*.cs" />
-    <Compile Include="Pong/**/*.cs" Condition="Exists('$(DomainDir)/Pong.cs')" />
+    <Compile Include="Pong/**/*.cs" Condition="Exists('$(DomainDir)/Pong.cs') And !$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/$(DomainDir)/Pong.cs').Contains('physics-v2'))" />
+    <Compile Include="PongV2/**/*.cs" Condition="Exists('$(DomainDir)/Pong.cs') And $([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/$(DomainDir)/Pong.cs').Contains('physics-v2'))" />
     <Compile Include="Core/**/*.cs" Condition="Exists('$(DomainDir)/Shop.cs')" />
     <Compile Include="Events/**/*.cs" Condition="Exists('$(DomainDir)/Rival.cs')" />
     <Compile Include="Town/**/*.cs" Condition="Exists('$(DomainDir)/TownEvents.cs')" />
-    <Compile Include="Derby/**/*.cs" Condition="Exists('$(DomainDir)/Derby.cs')" />
+    <Compile Include="Derby/**/*.cs" Condition="Exists('$(DomainDir)/Derby.cs') And $([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/$(DomainDir)/Derby.cs').Contains('derby-v2'))" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
