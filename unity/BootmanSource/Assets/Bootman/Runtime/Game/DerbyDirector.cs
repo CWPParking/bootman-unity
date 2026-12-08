@@ -199,7 +199,7 @@ namespace Bootman.Game
             // Swing: to contact in 0.11 s, through in the next 0.2 s, hold, then back to ready. Loading as the pitch comes in.
             float phase = _swingT < .11f ? _swingT / .11f : _swingT < .31f ? 1 + (_swingT - .11f) / .2f : _swingT < .7f ? 2 : Mathf.Lerp(2, 0, Mathf.Clamp01((_swingT - .7f) / .3f));
             // A batted ball: the bat stays level where it met the ball (the trail starts on its barrel) until the ball is down.
-            if (Flying) { _hitHold = true; phase = Mathf.Min(phase, 1); }
+            if (Flying) { _hitHold = true; phase = Mathf.Clamp01(_swingT / .11f); }
             else if (_hitHold) { _hitHold = false; _swingT = 99f; phase = 0; }
             float load = _g.Phase == DerbyPhase.Playing && _g.Wait <= 0 ? Mathf.Clamp01((float)_g.PitchProgress * 1.3f) : 0;
             SwingPose(phase, out var grip, out var aim);
