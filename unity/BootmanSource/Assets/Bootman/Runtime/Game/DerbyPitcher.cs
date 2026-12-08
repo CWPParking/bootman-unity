@@ -31,18 +31,18 @@ namespace Bootman.Game
             Shapes.Ball("Skull", _head, Vector3.zero, Vector3.one * .23f, skin);
             Shapes.Ball("Cap", _head, new Vector3(0, .05f, 0), new Vector3(.245f, .17f, .245f), navy);
             Shapes.Box("Bill", _head, new Vector3(0, .05f, .14f), new Vector3(.2f, .025f, .14f), navy);
-            _shoulderR = Arm("R", -.26f, jersey, skin, out _elbowR, out var hand); Hand = hand;
+            _shoulderR = Arm("R", .26f, jersey, skin, out _elbowR, out var hand); Hand = hand;
             // oversized so the batter can pick the ball up in his hand from 60 feet
             _held = Shapes.Ball("HeldBall", hand, new Vector3(0, -.07f, 0), Vector3.one * .13f, Mats.Get(new Color(1f, 1f, .97f), .2f, false, true));
-            _shoulderL = Arm("L", .26f, jersey, skin, out _elbowL, out var gloveHand);
+            _shoulderL = Arm("L", -.26f, jersey, skin, out _elbowL, out var gloveHand);
             Shapes.Ball("Glove", gloveHand, Vector3.zero, new Vector3(.17f, .2f, .12f), glove);
-            _hipL = Leg("L", .11f, pants, navy, out _kneeL); _hipR = Leg("R", -.11f, pants, navy, out _kneeR);
+            _hipL = Leg("L", -.11f, pants, navy, out _kneeL); _hipR = Leg("R", .11f, pants, navy, out _kneeR);
         }
 
         readonly GameObject _held;
         public void ShowBall(bool on) { if (_held.activeSelf != on) _held.SetActive(on); }
 
-        // The pitcher faces home with a 180 degree yaw, so his right side is at local -X.
+        // In his own space he faces +Z, so his right side is local +X.
         Transform Arm(string side, float x, Material sleeve, Material skin, out Transform elbow, out Transform hand)
         {
             var sh = Shapes.Node("Shoulder" + side, _torso, new Vector3(x, .52f, 0)).transform;
@@ -95,11 +95,11 @@ namespace Bootman.Game
 
             Root.localRotation = Quaternion.Euler(0, 180 + _yaw, 0);
             _hips.localPosition = new Vector3(0, .95f - _stride * .16f, _stride * .55f);
-            _hips.localRotation = Quaternion.Euler(0, _turn, 0);
+            _hips.localRotation = Quaternion.Euler(0, -_turn, 0);
             _torso.localRotation = Quaternion.Euler(_lean, 0, 0);
-            _head.localRotation = Quaternion.Euler(watching ? -22 : -_lean * .6f, -_turn * .8f, 0);
-            _shoulderR.localRotation = Quaternion.Euler(_armR, 0, 8); _elbowR.localRotation = Quaternion.Euler(_elbR, 0, 0);
-            _shoulderL.localRotation = Quaternion.Euler(_armL, 0, -8); _elbowL.localRotation = Quaternion.Euler(_elbL, 0, 0);
+            _head.localRotation = Quaternion.Euler(watching ? -22 : -_lean * .6f, _turn * .8f, 0);
+            _shoulderR.localRotation = Quaternion.Euler(_armR, 0, -8); _elbowR.localRotation = Quaternion.Euler(_elbR, 0, 0);
+            _shoulderL.localRotation = Quaternion.Euler(_armL, 0, 8); _elbowL.localRotation = Quaternion.Euler(_elbL, 0, 0);
             // front (left) leg: knee lift in the windup, then reaching out into the stride; back leg drives and trails
             _hipL.localRotation = Quaternion.Euler(-_knee * 85 - _stride * 38, 0, 0); _kneeL.localRotation = Quaternion.Euler(_knee * 95 + _stride * 18, 0, 0);
             _hipR.localRotation = Quaternion.Euler(_stride * 34, 0, 0); _kneeR.localRotation = Quaternion.Euler(_stride * 20, 0, 0);
