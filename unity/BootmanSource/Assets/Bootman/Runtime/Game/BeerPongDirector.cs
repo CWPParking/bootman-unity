@@ -402,8 +402,9 @@ namespace Bootman.Game
         // ---------------------------------------------------------------- Bootman: idle, aim, prepare, release, follow through, return
 
         /// <summary>Where the held ball sits for a given wind-up (0 = idle with the ball, 1 = fully drawn back): behind
-        /// and below the release point along the aim, so the forward sweep ends on the release point moving up and out.</summary>
-        Vector3 HoldPoint(float wind) => V.W(_g.ReleasePoint) - AimDir * (.06f + .36f * wind) - Vector3.up * (.04f + .12f * wind);
+        /// the release point along the aim and raised toward his shoulder (forearm up, a one-handed toss as in the
+        /// renderings, not an underhand swing), so the forward push ends on the release point.</summary>
+        Vector3 HoldPoint(float wind) => V.W(_g.ReleasePoint) - AimDir * (.06f + .36f * wind) + Vector3.up * (-.04f + .12f * wind);
 
         void UpdateHand(float dt)
         {
@@ -414,7 +415,7 @@ namespace Bootman.Game
             bool inHand;
             if (_g.State == PongState.Throwing)
             {   // preparation (a short cock back), then the forward sweep; the sweep ends exactly on the release point
-                float u = (float)_g.ThrowProgress; var cock = _throwFrom - aim * .05f - Vector3.up * .04f;
+                float u = (float)_g.ThrowProgress; var cock = _throwFrom - aim * .05f + Vector3.up * .02f;
                 if (u < .3f) _handPos = Vector3.Lerp(_throwFrom, cock, Mathf.SmoothStep(0, 1, u / .3f));
                 else { float k = (u - .3f) / .7f; _handPos = Vector3.Lerp(cock, release, k * k); body = k; }
                 inHand = true; _sinceRelease = 99f;

@@ -187,6 +187,7 @@ namespace Bootman.Tests
                 Assert.IsFalse(d.Game.CupsUp[5]);
                 Assert.AreEqual(PongState.Celebration, d.Game.State);
                 Assert.That(d.Hud.BannerText, Is.EqualTo("PERFECT ARC!").Or.EqualTo("GREAT SHOT!"));
+                yield return new WaitForSecondsRealtime(.25f);   // the cup is on its way out, ring and sparkles still up
                 Shot(d, "04-cup-down"); if (Live) yield return LiveShot("04-cup-down");
                 yield return WaitFor(() => d.Game.State == PongState.Ready, 4, "shot settled");
                 yield return WaitFor(() => !d.CupVisible(5), 3, "sunk cup removed from the table");
