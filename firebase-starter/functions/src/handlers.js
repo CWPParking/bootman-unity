@@ -76,6 +76,18 @@ function makeHandlers(db, { now = () => new Date(), FieldValue } = {}) {
     });
   }
 
+  // Owner-only read of a private save (the client could also read it directly under firestore.rules; the callable
+  // keeps one protocol for native and Web builds).
+  async function loadGame(uid, data) {
+    requireUid(uid);
+    const slot = data?.slot ?? 'main';
+    if (!SLOT_RE.test(slot)) fail('invalid-argument', 'Bad save slot.');
+    const snap = await player(uid).collection('saves').doc(slot).get();
+    if (!snap.exists) return { ok: true, exists: false, revision: 0 };
+    const d = snap.data();
+    return { ok: true, exists: true, revision: d.revision, schemaVersion: d.schemaVersion, statePayload: d.statePayload, updatedAt: d.updatedAt || null };
+  }
+
   // Disclosed, guaranteed welcome promotion (port of /api/fast-pass/spin): spin 1 = holiday set, spin 2 = Fast Pass fee
   // waived. Deterministic grant documents make retries and double taps idempotent; spin 2 requires spin 1.
   async function welcomeSpin(uid, data) {
@@ -157,6 +169,16 @@ function makeHandlers(db, { now = () => new Date(), FieldValue } = {}) {
     return { ok: true };
   }
 
+  // Public top-N view of an opt-in board (entries are public under firestore.rules as well).
+  async function topLeaderboard(uid, data) {
+    requireUid(uid);
+    const boardId = data?.boardId ?? 'career-paid';
+    if (!BOARDS.has(boardId)) fail('invalid-argument', 'Unknown leaderboard.');
+    const limit = Number.isSafeInteger(data?.limit) ? Math.max(1, Math.min(50, data.limit)) : 20;
+    const q = await db.collection('leaderboards').doc(boardId).collection('entries').orderBy('score', 'desc').limit(limit).get();
+    return { ok: true, boardId, verification: 'rate-limited-client-report', entries: q.docs.map(d => ({ name: d.get('name'), score: d.get('score'), you: d.id === uid })) };
+  }
+
   async function reportCollections(uid, data) {
     requireUid(uid);
     const count = data?.count; const reportId = data?.reportId;
@@ -179,7 +201,7 @@ function makeHandlers(db, { now = () => new Date(), FieldValue } = {}) {
     });
   }
 
-  return { setNickname, saveGame, welcomeSpin, claimGrant, joinLeaderboard, leaveLeaderboard, reportCollections };
+  return { setNickname, saveGame, loadGame, welcomeSpin, claimGrant, joinLeaderboard, leaveLeaderboard, topLeaderboard, reportCollections };
 }
 
 module.exports = { makeHandlers, cleanNickname, HttpsLikeError, ANON, NICK_MAX, FAST_PASS_CREDITS, MIN_SECONDS_PER_COLLECTION };

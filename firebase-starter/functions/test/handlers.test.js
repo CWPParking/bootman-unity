@@ -117,3 +117,24 @@ test('reported collections are rate limited, idempotent per report, and demo pro
   assert.equal(r.accepted, 0);
   assert.equal((await db.doc('leaderboards/career-paid/entries/u1').get()).data().score, 6);
 });
+
+test('loadGame returns only the caller\'s own latest save', async () => {
+  assert.deepEqual(await h.loadGame('u1', {}), { ok: true, exists: false, revision: 0 });
+  await h.saveGame('u1', { slot: 'main', schemaVersion: 1, baseRevision: 0, operationId: 'op-1', statePayload: '{"Credits":375}' });
+  const got = await h.loadGame('u1', { slot: 'main' });
+  assert.equal(got.exists, true); assert.equal(got.revision, 1); assert.equal(got.statePayload, '{"Credits":375}');
+  assert.equal((await h.loadGame('u2', {})).exists, false);
+  await rejects(h.loadGame('u1', { slot: '../x' }), 'invalid-argument');
+  await rejects(h.loadGame(null, {}), 'unauthenticated');
+});
+
+test('topLeaderboard lists opted-in players by score and marks the caller', async () => {
+  for (const [uid, n] of [['a', 3], ['b', 1]]) {
+    await h.setNickname(uid, { nickname: uid.toUpperCase() });
+    await h.joinLeaderboard(uid, {});
+    await h.reportCollections(uid, { count: n, reportId: `r-${uid}` });
+  }
+  const top = await h.topLeaderboard('b', { limit: 5 });
+  assert.equal(top.verification, 'rate-limited-client-report');
+  assert.deepEqual(top.entries, [{ name: 'A', score: 3, you: false }, { name: 'B', score: 1, you: true }]);
+});
