@@ -19,12 +19,29 @@ namespace Bootman.Tests
     {
         static string ShotDir => Path.Combine(Directory.GetCurrentDirectory(), "TestResults", "Screenshots");
 
+        // Batch mode never reaches end-of-frame, so render the camera into a texture instead (3D view only; the
+        // UI Toolkit overlay is not in this capture). In an interactive editor run, capture the full screen with UI.
         static IEnumerator Shot(string name)
         {
-            yield return new WaitForEndOfFrame();
             Directory.CreateDirectory(ShotDir);
-            var tex = ScreenCapture.CaptureScreenshotAsTexture();
-            if (tex != null) { File.WriteAllBytes(Path.Combine(ShotDir, name + ".png"), tex.EncodeToPNG()); Object.Destroy(tex); }
+            var path = Path.Combine(ShotDir, name + ".png");
+            if (!Application.isBatchMode)
+            {
+                yield return new WaitForEndOfFrame();
+                var full = ScreenCapture.CaptureScreenshotAsTexture();
+                if (full != null) { File.WriteAllBytes(path, full.EncodeToPNG()); Object.Destroy(full); }
+                yield break;
+            }
+            yield return null;
+            var cam = Camera.main; if (cam == null) yield break;
+            const int w = 720, h = 1280;
+            var rt = new RenderTexture(w, h, 24); var prevTarget = cam.targetTexture; var prevActive = RenderTexture.active;
+            cam.targetTexture = rt; cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, w, h), 0, 0); tex.Apply();
+            cam.targetTexture = prevTarget; RenderTexture.active = prevActive;
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.Destroy(tex); rt.Release(); Object.Destroy(rt);
         }
 
         static IEnumerator WaitFor(System.Func<bool> cond, float timeout)
@@ -42,12 +59,12 @@ namespace Bootman.Tests
 
             SceneManager.LoadScene("FrontLot");
             yield return null;
-            var d = Object.FindFirstObjectByType<PatrolDirector>();
+            var d = Object.FindAnyObjectByType<PatrolDirector>();
             Assert.IsNotNull(d, "FrontLot scene contains the PatrolDirector");
             d.TestUseStore(store);
             yield return new WaitForSeconds(1f);
             Assert.IsTrue(d.OnLanding, "landing screen appears before gameplay");
-            var bootman = Object.FindObjectsByType<PersonView>(FindObjectsSortMode.None).First(p => p.name == "Bootman");
+            var bootman = d.GetComponentsInChildren<PersonView>().First(p => p.name == "Bootman");
             Assert.IsTrue(bootman.UsesRiggedModel, "Chris's rigged Bootman model is used (not the placeholder)");
             Assert.IsTrue(bootman.Rig.Animator.isHuman, "imported as a Humanoid avatar");
             Assert.AreEqual(2, bootman.Rig.CountHumanoidArms());
@@ -97,7 +114,7 @@ namespace Bootman.Tests
             Assert.IsTrue(store.TryLoad(out var reloaded, out _), "save reloads");
             Assert.AreEqual(375, reloaded.Credits);
             Assert.AreEqual(1, reloaded.Paid);
-            Assert.AreEqual(1, Object.FindObjectsByType<PersonView>(FindObjectsSortMode.None).Count(p => p.name == "Bootman"), "one Bootman");
+            Assert.AreEqual(1, d.GetComponentsInChildren<PersonView>().Count(p => p.name == "Bootman"), "one Bootman");
         }
     }
 }

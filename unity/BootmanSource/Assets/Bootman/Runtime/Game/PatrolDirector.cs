@@ -32,7 +32,7 @@ namespace Bootman.Game
 
         public static PatrolDirector Boot()
         {
-            var existing = FindFirstObjectByType<PatrolDirector>();
+            var existing = FindAnyObjectByType<PatrolDirector>();
             if (existing != null) return existing;
             return new GameObject("BootmanGame").AddComponent<PatrolDirector>();
         }

@@ -14,6 +14,7 @@ namespace Bootman.Domain
         public override string ToString() => $"({X:0.##},{Z:0.##})";
     }
 
+    [Serializable]
     public struct CarDims { public float Length, Width, Height, Wheelbase, WheelRadius; }
 
     /// <summary>Placeholder vehicle proportions shared by geometry, presentation and path tests.</summary>
