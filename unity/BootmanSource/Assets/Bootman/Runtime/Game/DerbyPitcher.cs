@@ -15,7 +15,7 @@ namespace Bootman.Game
         /// <summary>Throwing hand: where the ball is held and released.</summary>
         public Transform Hand { get; }
         readonly Transform _hips, _torso, _head, _shoulderR, _elbowR, _shoulderL, _elbowL, _hipL, _kneeL, _hipR, _kneeR;
-        float _armR = -40, _elbR = -80, _armL = -40, _elbL = -85, _knee, _turn, _lean, _stride, _yaw;
+        float _armR = -40, _elbR = -80, _armL = -40, _elbL = -85, _knee, _turn, _lean, _stride, _yaw, _sweep;
 
         public DerbyPitcher(Transform parent, Vector3 pos, float scale = 1.12f)
         {
@@ -89,6 +89,7 @@ namespace Bootman.Game
                 snap = w > 0;
             }
             float k = snap ? 1 : 1 - Mathf.Exp(-dt * 9);
+            _sweep = Mathf.Lerp(_sweep, throwPhase > .4f ? Mathf.SmoothStep(0, 1, (throwPhase - .4f) / .6f) : 0, k);
             _armR = Mathf.Lerp(_armR, armR, k); _elbR = Mathf.Lerp(_elbR, elbR, k); _armL = Mathf.Lerp(_armL, armL, k); _elbL = Mathf.Lerp(_elbL, elbL, k);
             _knee = Mathf.Lerp(_knee, knee, k); _turn = Mathf.Lerp(_turn, turn, k); _lean = Mathf.Lerp(_lean, lean, k); _stride = Mathf.Lerp(_stride, stride, k);
             _yaw = Mathf.Lerp(_yaw, watching ? watchYaw : 0, 1 - Mathf.Exp(-dt * 6));
@@ -98,8 +99,8 @@ namespace Bootman.Game
             _hips.localRotation = Quaternion.Euler(0, _turn, 0); // glove-side shoulder comes round to point at the plate
             _torso.localRotation = Quaternion.Euler(_lean, 0, 0);
             _head.localRotation = Quaternion.Euler(watching ? -22 : -_lean * .6f, -_turn * .8f, 0);
-            _shoulderR.localRotation = Quaternion.Euler(_armR, 0, -8); _elbowR.localRotation = Quaternion.Euler(_elbR, 0, 0);
-            _shoulderL.localRotation = Quaternion.Euler(_armL, 0, Mathf.Lerp(8, -78, Mathf.Clamp01(_turn / 70f))) /* glove arm swings out to the side of the turned body, i.e. at the plate */; _elbowL.localRotation = Quaternion.Euler(_elbL, 0, 0);
+            _shoulderR.localRotation = Quaternion.Euler(_armR, 0, -8 - 38 * _sweep) /* follow-through sweeps across to the glove-side hip */; _elbowR.localRotation = Quaternion.Euler(_elbR, 0, 0);
+            _shoulderL.localRotation = Quaternion.Euler(_armL, 0, Mathf.Lerp(8, -62, Mathf.Clamp01(_turn / 70f))) /* glove arm swings out to the side of the turned body, i.e. at the plate */; _elbowL.localRotation = Quaternion.Euler(_elbL, 0, 0);
             // front (left) leg: knee lift in the windup, then reaching out into the stride; back leg drives and trails
             _hipL.localRotation = Quaternion.Euler(-_knee * 85 - _stride * 38, 0, 0); _kneeL.localRotation = Quaternion.Euler(_knee * 95 + _stride * 18, 0, 0);
             _hipR.localRotation = Quaternion.Euler(_stride * 34, 0, 0); _kneeR.localRotation = Quaternion.Euler(_stride * 20, 0, 0);
