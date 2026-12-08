@@ -20,7 +20,7 @@ namespace Bootman.Domain
             new QuestInfo { Id = "hide", Title = "Playground hide & seek", Place = "Playground", Tag = "READY OR NOT!", Rule = "Three kids are hiding. Search the playground spots before time runs out. Each spot can be checked once.", Seconds = 35, Target = 300, Unit = "kids found", Max = 300 },
             new QuestInfo { Id = "fetch", Title = "Fetch with Buddy", Place = "Dog park", Tag = "GOOD DOG. GREAT THROW.", Rule = "Throw when the moving marker is in the green zone. Buddy has five chances to catch your ball.", Seconds = 40, Target = 300, Unit = "catches", Max = 500 },
             new QuestInfo { Id = "baseball", Title = "Home Run Derby", Place = "Baseball park", Tag = "CLEAR THE FENCE", Rule = "90 seconds. Ten outs. Read each pitch, set your power, and send it over the fence. Let the balls go by. Chase your longest homer and build a streak.", Seconds = 90, Target = 500, Unit = "home runs", Max = 10000, Rules = DerbyGame.RulesId },
-            new QuestInfo { Id = "pong", Title = "Red Door Beer Pong", Place = "Red Door Tavern", Tag = "LINE IT UP. LET IT FLY.", Rule = "Pull the ball back to aim. The dotted curve and landing marker estimate the shot. Release to throw and clear six cups. You can also adjust your aim with the controls and tap THROW.", Seconds = 90, Target = 400, Unit = "cups cleared", Max = 600, Rules = PongGame.RulesId },
+            new QuestInfo { Id = "pong", Title = "Red Door Beer Pong", Place = "Red Door Tavern", Tag = "LINE IT UP. LET IT FLY.", Rule = "Pull the ball back for power and to the side to aim. The golden arc shows the real flight up to its first contact. Release to throw. Sink the ball through a cup's opening to clear it; bounce shots count.", Seconds = 90, Target = 400, Unit = "cups cleared", Max = 600, Rules = PongGame.RulesId },
             new QuestInfo { Id = "hotdog", Title = "BBQ hot dog showdown", Place = "Ballpark BBQ", Tag = "THE BUN ALSO RISES", Rule = "A cartoon eating contest! Alternate Bite and Chew. Three bites finish a hot dog. Can you beat the grill master’s five?", Seconds = 25, Target = 600, Unit = "hot dogs", Max = 2100 },
         };
 
@@ -31,6 +31,7 @@ namespace Bootman.Domain
     public class QuestRecord
     {
         public string Id; public int Best; public int Played; public string Rules;
+        public int BestShots, BestMs;   // beer pong tie-breaks: shots used and clock (ms) of the best round; 0 = unknown
     }
 
     /// <summary>Per-game best score and play count. Restore() mirrors restoreQuestRecords: out-of-range or
@@ -55,6 +56,8 @@ namespace Bootman.Domain
                     Id = q.Id,
                     Best = r != null && rulesOk && r.Best >= 0 && r.Best <= q.Max ? r.Best : 0,
                     Played = r != null && r.Played >= 0 ? r.Played : 0,
+                    BestShots = r != null && rulesOk && r.Best > 0 && r.Best <= q.Max && r.BestShots > 0 ? r.BestShots : 0,
+                    BestMs = r != null && rulesOk && r.Best > 0 && r.Best <= q.Max && r.BestMs > 0 ? r.BestMs : 0,
                     Rules = q.Rules
                 });
             }
@@ -81,13 +84,24 @@ namespace Bootman.Domain
             return true;
         }
 
-        /// <summary>Records a finished round exactly once. Returns true when something changed (caller saves).</summary>
+        /// <summary>The stored best beer pong round (cups, shots, ms). Cups 0 when none.</summary>
+        public PongRound PongBest()
+        {
+            var r = Get("pong");
+            return r == null ? default : new PongRound { Cups = r.Best / PongGame.PointsPerCup, Shots = r.BestShots, Ms = r.BestMs };
+        }
+
+        /// <summary>Records a finished round exactly once. The best round is ranked by cups cleared, then fewer shots,
+        /// then less time. Returns true when something changed (caller saves).</summary>
         public bool Record(PongGame g)
         {
             if (g == null || g.Phase != PongPhase.Done || g.Recorded) return false;
             g.Recorded = true;
             if (Get("pong") == null) Records = Restore(this).Records;
-            var r = Get("pong"); r.Played++; r.Best = Math.Max(r.Best, g.Score);
+            var r = Get("pong"); r.Played++; r.Rules = PongGame.RulesId;
+            var round = g.Round;
+            g.NewBest = round.Cups > 0 && PongRound.Better(round, PongBest());
+            if (g.NewBest) { r.Best = g.Score; r.BestShots = round.Shots; r.BestMs = round.Ms; }
             return true;
         }
     }

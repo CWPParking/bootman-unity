@@ -268,7 +268,7 @@ namespace Bootman.Game
         }
 
         /// <summary>IMiniGameHost the patrol gives to a mini game: shared pause, device records, single exit.</summary>
-        sealed class PatrolMiniGameHost : IMiniGameHost
+        sealed class PatrolMiniGameHost : IMiniGameHost, IPongRecordHost
         {
             readonly PatrolDirector _p; readonly BeerPongLocalHost _records = new BeerPongLocalHost(null, false, BeerPongDirector.RecordsDirOverride);
             public PatrolMiniGameHost(PatrolDirector p) { _p = p; }
@@ -277,6 +277,9 @@ namespace Bootman.Game
             public int TimesPlayed(string gameId) => _records.TimesPlayed(gameId);
             public bool Record(MiniGameResult result) => _records.Record(result);
             public void Exit(MiniGameResult result) => _p.CloseMiniGame(result);
+            public PongRound PongBest => _records.PongBest;
+            public int PongPlayed => _records.PongPlayed;
+            public bool RecordPong(PongGame game) => _records.RecordPong(game);
         }
 
         void CloseMiniGame(MiniGameResult result)
