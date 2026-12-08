@@ -7,7 +7,7 @@ namespace Bootman.Domain
     public static class Rules
     {
         public const int Version = 27;
-        public const int SaveSchema = 3;          // Unity save schema, independent of the web rules version (1 = front-lot prototype, 2 = front lot only, 3 = four lots)
+        public const int SaveSchema = 4;          // Unity save schema, independent of the web rules version (1 = front-lot prototype, 2 = front lot only, 3 = four lots)
         public const int Capacity = 8;            // Bootman's personal boots
         public const int StartingCredits = 300;   // 30.0 displayed
         public const int Payment = 75;            // 7.5 displayed
@@ -144,6 +144,7 @@ namespace Bootman.Domain
         public int RivalsCompleted;
         public CommunityState Community = new CommunityState();
         public MaintenanceState Maintenance = new MaintenanceState();
+        public SecretState Secret = new SecretState();
         public List<DayCount> DailyBoots = new List<DayCount>();
         public BoredomState Boredom = new BoredomState();
         /// <summary>The last 100 caller-supplied operation ids. A request retried with one of these is never applied twice,

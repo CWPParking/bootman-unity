@@ -217,6 +217,20 @@ namespace Bootman.Domain
         public bool GuideUpdate(int id, string stage, float elapsed) => Done(Community.UpdateGuide(S, id, stage, elapsed));
         public bool GuideFinish(int id) => Done(Community.FinishGuide(S, id));
 
+        // ------------------------------------------------------------------ campfire secret and Brian's limo
+
+        public SecretState SecretView => S.Secret;
+        /// <summary>The player tapped the campsite (Rear lot only).</summary>
+        public SecretTap SecretTap() { var t = Secret.Tap(S); Done(t.Accepted); return t; }
+        /// <summary>Starts or resumes the secret scene due in the Rear lot; pass the selected car so Brian can walk up to his booted limo.</summary>
+        public SecretScene SecretBegin(string selectedId = null) { long rev = S.Revision; var e = Secret.Begin(S, selectedId); Done(S.Revision != rev); return e; }
+        /// <summary>Drives the scene by scaled game time (10 s a step). Saves when the step changes or coins are paid.</summary>
+        public SecretScene SecretStep(float deltaSeconds)
+        { var s = S; string before = s.Secret.Scene.Stage; int credits = s.Credits; bool was = s.Secret.Scene.Present; var e = Secret.Advance(s, deltaSeconds); Done(was && (e == null || e.Stage != before || s.Credits != credits)); return e; }
+        public SecretStep SecretStepInfo { get { var e = S.Secret.Scene; return e.Present ? Array.Find(Secret.Scenes[e.Kind], p => p.Id == e.Stage) : null; } }
+        public bool SecretCanChoose => Secret.CanChoose(S) ;
+        public bool SecretDonate(bool yes, string operationId = null) => Done(Secret.ChooseDonation(S, yes, Op("secret-donate", operationId)));
+
         // ------------------------------------------------------------------ planter cleanup
 
         /// <summary>Call when the detouring (every tenth) driver kicks a planter. True when a cleanup was scheduled.</summary>

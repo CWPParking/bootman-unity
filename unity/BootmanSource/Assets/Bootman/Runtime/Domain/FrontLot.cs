@@ -11,6 +11,7 @@ namespace Bootman.Domain
         public readonly Vehicle Initial;
         public readonly string Area;        // "front", "courtyard", "service", "market"
         public readonly bool StartsVacant;  // an opening that is empty in a new game (courtyard fire lane)
+        public bool Special;                // not a marked bay (Brian's limo across Rear lot bays 17-19): ordinary traffic never uses it
         public SlotDef(string id, int bay, string zone, float x, float z, float heading, bool fireLane, Vehicle initial, string area = "front", bool startsVacant = false)
         { Id = id; Bay = bay; Zone = zone; X = x; Z = z; HeadingDeg = heading; InFireLane = fireLane; Initial = initial; Area = area; StartsVacant = startsVacant; }
     }

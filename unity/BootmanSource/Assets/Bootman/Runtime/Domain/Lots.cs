@@ -61,6 +61,11 @@ namespace Bootman.Domain
                 // The courtyard has a separate fire-lane opening that starts empty.
                 if (area.Id == "courtyard") { All.Add(new SlotDef("courtyard-firelane", 0, "fire", -(cols * GridX) / 2f - 2f, -3.55f, 0f, true, new Vehicle { Serial = 0, CaseId = "fire", ColorIndex = 0, Type = "sedan" }, area.Id, startsVacant: true)); running++; }
             }
+            // Brian's limousine lies across Rear lot bays 17-19 (Secret.cs). It has its own position so it can be booted,
+            // and stays empty until the secret is found.
+            var bays = Secret.LimoBays.Select(id => All.First(sl => sl.Id == id)).ToList();
+            All.Add(new SlotDef(Secret.LimoId, 17, "double", bays.Average(b => b.X), bays.Average(b => b.Z), 90f, false,
+                new Vehicle { Serial = 0, CaseId = "double", ColorIndex = VehicleLooks.Black, Type = "limo" }, Secret.Area, startsVacant: true) { Special = true });
             foreach (var s in All) { ById[s.Id] = s; if (!ByArea.TryGetValue(s.Area, out var list)) ByArea[s.Area] = list = new List<SlotDef>(); list.Add(s); }
         }
 
