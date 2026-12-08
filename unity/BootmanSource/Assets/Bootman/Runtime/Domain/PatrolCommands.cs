@@ -146,6 +146,17 @@ namespace Bootman.Domain
         public AlexAnswer AlexCollect(string operationId = null) { var a = Bootman.Domain.Alex.Collect(S, _rng, Op("alex-collect", operationId)); Done(a.Ok); return a; }
         public bool AlexAcknowledgeHelp() => Done(Bootman.Domain.Alex.AcknowledgeHelp(S));
         public bool AlexFinishHelp() => Done(Bootman.Domain.Alex.FinishHelp(S));
+        // Alex patrolling a lot on his own. Call AlexPatrolStep every frame with scaled game time once he is assigned.
+        public string AlexLot => S.Rookie.AssignedLot;
+        public AlexAutopilot AlexWork => S.Rookie.Autopilot;
+        public bool AlexOwesExplanation => S.Rookie.ExplanationPending;
+        public AlexAssignResult AlexAssign(string area) { var a = AlexPatrol.Assign(S, area); Done(a.Ok && !a.Unchanged); return a; }
+        public AlexAssignResult AlexStartPatrol() { var a = AlexPatrol.Start(S, _dayKey()); Done(a.Ok && !a.Unchanged); return a; }
+        public AlexAssignResult AlexStopPatrol() { var a = AlexPatrol.Stop(S); Done(a.Ok); return a; }
+        public bool AlexHearExplanation() => Done(AlexPatrol.AcknowledgeExplanation(S));
+        /// <summary>Advances Alex's own patrol. Saves only when something happened (an event), not every frame.</summary>
+        public List<AlexPatrolEvent> AlexPatrolStep(float deltaSeconds, IEnumerable<string> blockedIds = null)
+        { var events = AlexPatrol.Tick(S, deltaSeconds, _rng, _dayKey(), blockedIds); Done(events.Count > 0); return events; }
         public bool AlexCloseReport() => Done(Bootman.Domain.Alex.AcknowledgeReport(S));
 
         // ------------------------------------------------------------------ rival

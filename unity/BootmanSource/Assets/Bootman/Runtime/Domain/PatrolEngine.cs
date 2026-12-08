@@ -80,11 +80,14 @@ namespace Bootman.Domain
         public static bool Here(GameState s, string id) => Lots.AreaOf(id) == s.Area;
         static bool Unreachable(GameState s, string id) => ArrivalTarget(s, id) || !Here(s, id);
 
-        public static bool Inspect(GameState s, string id)
+        public static bool Inspect(GameState s, string id) => Here(s, id) && InspectAnywhere(s, id);
+
+        /// <summary>Inspection without the "Bootman is in this lot" rule, for Alex working a lot on his own.</summary>
+        internal static bool InspectAnywhere(GameState s, string id)
         {
             var job = s.Job(id);
-            if (job == null || job.Status != JobStatus.Parked || Unreachable(s, id)) return false;
-            if (!job.Inspected) { s.Inspections++; s.TrafficWait = 0; job.Inspected = true; s.Revision++; }
+            if (job == null || job.Status != JobStatus.Parked || ArrivalTarget(s, id)) return false;
+            if (!job.Inspected) { s.Inspections++; if (Here(s, id)) s.TrafficWait = 0; else s.Visit(Lots.AreaOf(id)).Wait = 0; job.Inspected = true; s.Revision++; }
             return true;
         }
 
@@ -127,10 +130,12 @@ namespace Bootman.Domain
         {
             var job = s.Job(id); var p = s.Rookie.Pending;
             if (!s.Rookie.Hired || !p.Present || p.SlotId != id || p.Stage != AlexStage.Question || job == null || p.Serial != job.Vehicle.Serial) return false;
-            if (job.Status != JobStatus.Parked || !job.Inspected || Unreachable(s, id) || Profile(job)?.Eligible != true) return false;
-            if (Alex.BootStock(s).Ready < Rules.BootsPerCar) return false;
+            bool alone = AlexPatrol.Assigned(s) && Lots.AreaOf(id) == s.Rookie.AssignedLot; // on his own lot he does not need Bootman there
+            if (job.Status != JobStatus.Parked || !job.Inspected || ArrivalTarget(s, id) || !alone && !Here(s, id) || Profile(job)?.Eligible != true) return false;
+            var stock = Alex.BootStock(s); if (stock.Ready + stock.Reserved < Rules.BootsPerCar) return false;
             job.Worker = Alex.Id; job.BootOwner = Alex.Id;
             BootJob(s, job, dayKey);
+            if (alone) job.Wait = AlexPatrol.CallWait;
             return true;
         }
 
@@ -446,6 +451,7 @@ namespace Bootman.Domain
             if (s.Equipment == null || s.Equipment.Entries == null || s.Equipment.Entries.Count == 0) s.Equipment = EquipmentRules.Fresh();
             if (s.Jobs != null) foreach (var j in s.Jobs) if (j != null) { j.Worker ??= ""; j.BootOwner ??= ""; }
             if (s.Jobs != null && s.Jobs.All(j => j != null) && (s.Community == null || s.Schema == 1)) s.Community = new CommunityState { TotalBooted = Community.TotalBooted(s) };
+            if (s.Rookie != null) { s.Rookie.AssignedLot ??= ""; s.Rookie.Autopilot ??= new AlexAutopilot(); s.Rookie.Autopilot.Scanned ??= new List<string>(); s.Rookie.Autopilot.Stage ??= "idle"; s.Rookie.Autopilot.SlotId ??= ""; s.Rookie.Experience ??= new AlexExperience(); }
             s.Arrival ??= new Arrival(); s.AreaVisits ??= new List<AreaVisit>(); s.Maintenance ??= new MaintenanceState();
             if (s.Jobs != null) foreach (var j in s.Jobs) if (j?.Customer != null) j.Customer.KickedPlanterId ??= "";
             foreach (var h in s.Community?.Helpers ?? new List<CommunityHelper>()) if (h != null) h.Targets ??= new List<HelperTarget>();
