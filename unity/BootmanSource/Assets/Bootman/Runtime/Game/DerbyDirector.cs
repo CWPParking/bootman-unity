@@ -33,7 +33,7 @@ namespace Bootman.Game
         DerbyRecordStore _store; DerbyBests _bests;
         Transform _ball; GameObject _shadow, _bat, _marker; Transform _sleeveL, _sleeveR, _foreL, _foreR, _handL, _handR, _watch, _watchFace;
         UnityEngine.Rendering.AmbientMode _ambMode; Color _ambSky, _ambEq, _ambGround;
-        public const float FlightTilt = 8f;
+        public const float FlightTilt = 24f; float _tilt;
         const int TrailPoints = 48; LineRenderer _trailLine; readonly Vector3[] _trailPts = new Vector3[TrailPoints];
         Vector3 _contact = B.ContactPoint, _releaseHand; bool _swingHit;
         const int Bursts = 7, SparksPerBurst = 22;
@@ -388,7 +388,7 @@ namespace Bootman.Game
                 int record = Mathf.Max(_bests.LongestFeet, _roundBestBefore);
                 bool best = _bests.LongestFeet > 0 && s.Distance > record; _roundBestBefore = Mathf.Max(_roundBestBefore, s.Distance);
                 Sfx.Play("cheer", .9f);
-                _hud.ShowBanner("HOME RUN!", true, 1.7f, _g.Streak > 1 ? _g.Streak + " IN A ROW" : null, s.Distance + " FT", best ? "NEW PERSONAL BEST!" : null, true);
+                _hud.ShowBanner("HOME RUN!", true, 1.7f, (_g.Streak > 1 ? _g.Streak + " IN A ROW  ·  " : "") + s.ExitVelocity + " MPH  ·  " + Mathf.RoundToInt((float)s.LaunchAngle) + "°  ·  CONTACT " + Mathf.RoundToInt((float)s.Quality * 100) + "%", s.Distance + " FT", best ? "NEW PERSONAL BEST!" : null, true);
             }
             _fireT += dt;
             if (_g.Phase == DerbyPhase.Playing && _g.Wait <= 0 && _fireT < FireworksSeconds) _fireT = FireworksSeconds; // next pitch: clear the sky
@@ -403,7 +403,7 @@ namespace Bootman.Game
                 _sparks[i].gameObject.SetActive(show);
                 if (!show) continue;
                 // Bursts spread across the sky above and beyond the outfield wall; sparks fly out on a sphere and sag as they fade.
-                float spray = -.42f + burst * .14f + (burst % 2) * .04f, height = 20 + (burst * 37 % 5) * 6;
+                float spray = (float)_g.LastShot.Spray * .6f - .36f + burst * .12f + (burst % 2) * .04f, height = 20 + (burst * 37 % 5) * 6;
                 var centre = B.OnField(spray, B.FenceFeet(spray)) + B.Dir(spray) * 55 + Vector3.up * height;
                 float a = k * 2.399963f, z = 1 - 2 * (k + .5f) / SparksPerBurst, r = Mathf.Sqrt(1 - z * z);
                 var dir = new Vector3(Mathf.Cos(a) * r, z, Mathf.Sin(a) * r);
@@ -478,10 +478,10 @@ namespace Bootman.Game
             for (int i = 0; i < TrailPoints; i++) _trailPts[i] = transform.TransformPoint(FlightPoint(s, u * i / (TrailPoints - 1f), _contact));
             _trailLine.positionCount = TrailPoints; _trailLine.SetPositions(_trailPts);
             float far = (FlightPoint(s, u, _contact) - _contact).magnitude;
-            _trailLine.startWidth = .02f; _trailLine.endWidth = .035f + far * .004f;
+            _trailLine.startWidth = .03f; _trailLine.endWidth = .06f + far * .008f;
             // once the ball is down the trail fades out, so it is gone before the next pitch
             float fade = u < 1 ? 1 : Mathf.Clamp01(1 - (SinceContact - HitStop - FlightSeconds) / .45f);
-            _trailLine.startColor = new Color(1f, .78f, .2f, .25f * fade); _trailLine.endColor = new Color(1f, .93f, .6f, .95f * fade);
+            _trailLine.startColor = new Color(1f, .78f, .2f, .5f * fade); _trailLine.endColor = new Color(1f, .93f, .6f, 1f * fade);
         }
 
         /// <summary>Timing cue at the plate, as in the web game: the contact ring turns green and bold while a swing would
@@ -516,7 +516,7 @@ namespace Bootman.Game
             if (stage == DerbyPitchStage.Windup || stage == DerbyPitchStage.Flight)
             {
                 float t = ((float)(_g.Time - _g.ReleaseTime) + Lead) / Span;
-                if (t >= 0 && t <= 2.2f) throwPhase = Mathf.Clamp01(t); // holds the follow-through for a beat, then resets
+                if (t >= 0) throwPhase = Mathf.Clamp01(t); // holds the follow-through until the pitch is resolved, then resets
             }
             bool watching = Flying; float yaw = 0;
             if (watching) { var to = _ball.localPosition - _pitcher.Root.localPosition; yaw = Mathf.Atan2(-to.x, -to.z) * Mathf.Rad2Deg; }
@@ -530,8 +530,18 @@ namespace Bootman.Game
             float k = ReducedMotion ? 0 : Mathf.SmoothStep(0, 1, _follow) * .28f; // a glance after the ball; still first person, arms and bat in view
             var look = Quaternion.LookRotation(_ball.localPosition - _camPos);
             // tip the view up as well, so the whole arc from the bat to the ball stays in frame as one unbroken trail
-            float tip = ReducedMotion ? 0 : Mathf.SmoothStep(0, 1, _follow) * FlightTilt;
-            _cam.transform.localRotation = Quaternion.Slerp(_camRot, look, Flying ? k : k * .5f) * Quaternion.Euler(-tip, 0, 0);
+            var rot = Quaternion.Slerp(_camRot, look, Flying ? k : k * .5f); float need = 0;
+            if (Flying && !ReducedMotion)
+            {
+                var inv = Quaternion.Inverse(rot); float top = _cam.fieldOfView * .5f - 5, u = FlightU;
+                for (int i = 1; i <= 16; i++)
+                {
+                    var v = inv * (FlightPoint(_g.LastShot, u * i / 16f, _contact) - _camPos);
+                    if (v.z > .2f) need = Mathf.Max(need, Mathf.Atan2(v.y, v.z) * Mathf.Rad2Deg - top);
+                }
+            }
+            _tilt = Mathf.Lerp(_tilt, Mathf.Clamp(need, 0, FlightTilt), 1 - Mathf.Exp(-dt * 8));
+            _cam.transform.localRotation = rot * Quaternion.Euler(-_tilt, 0, 0);
             _cam.transform.localPosition = _camPos;
         }
     }

@@ -161,12 +161,12 @@ namespace Bootman.Game
             }
         }
 
-        public const float BoardSpray = .38f;
+        public const float BoardSpray = .3f;
 
         static void Scoreboard(Transform root, Built b)
         {
             float yawDeg = BoardSpray * Mathf.Rad2Deg; var e = new Vector3(0, yawDeg, 0);
-            var back = Dir(BoardSpray); var c = back * (FenceFeet(BoardSpray) * Ft + 9) + Vector3.up * 11.5f;
+            var back = Dir(BoardSpray); var c = back * (FenceFeet(BoardSpray) * Ft + 9) + Vector3.up * 9f;
             var board = Mats.Get("#1c4a38", .2f); var trim = Mats.Get("#e9e4d2", .3f);
             BeerPongArt.NoShadows(Shapes.Box("ScoreboardTrim", root, c + back * .25f, new Vector3(25.2f, 11.2f, .6f), trim, e));
             BeerPongArt.NoShadows(Shapes.Box("Scoreboard", root, c, new Vector3(24, 10, .8f), board, e));
