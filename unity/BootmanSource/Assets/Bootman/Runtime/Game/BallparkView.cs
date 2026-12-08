@@ -130,7 +130,7 @@ namespace Bootman.Game
                 // bunting along the top of the wall
                 BeerPongArt.NoShadows(Shapes.Cyl("Bunting", root, mid + outward * -.24f + Vector3.up * (WallHeight + .75f), 1.3f, .05f, Mats.Get(i % 3 == 0 ? "#c8392f" : i % 3 == 1 ? "#f4f1e6" : "#24467c", .2f), new Vector3(90, yaw + 0, 0)));
             }
-            foreach (var (spray, label) in new[] { (-.36f, "365 FT"), (.11f, "385 FT"), (.56f, "365 FT") })
+            foreach (var (spray, label) in new[] { (-.36f, "365 FT"), (.11f, "385 FT"), (.6f, "365 FT") })
                 new DotSign("FenceSign", root, OnField(spray, FenceFeet(spray), 1.5f) - Dir(spray) * 1.6f, label, Mats.Hex("#e9e4d2"), 2f, 0, spray * Mathf.Rad2Deg);
             // Flag pole in centre field
             var fp = OnField(-.1f, FenceFeet(.1f)) + Dir(-.1f) * 13;
@@ -161,7 +161,7 @@ namespace Bootman.Game
             }
         }
 
-        public const float BoardSpray = .3f;
+        public const float BoardSpray = .38f;
 
         static void Scoreboard(Transform root, Built b)
         {
