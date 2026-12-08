@@ -61,7 +61,7 @@ namespace Bootman.Game.Ui
             {
                 var sc = screen;
                 var b = new Button(() => Open(sc)) { text = label, name = "menu-" + label.ToLowerInvariant() };
-                Hud.S(b, s => { s.width = 58; s.height = 44; s.marginBottom = 6; s.marginLeft = 0; s.backgroundColor = Cream; s.color = Deep; s.fontSize = 12; s.unityFontStyleAndWeight = FontStyle.Bold; Hud.Radius(s, 12); Hud.Border(s, 2, Teal); Hud.Pad(s, 0, 0); });
+                Hud.S(b, s => { s.width = 58; s.height = 40; s.marginBottom = 5; s.marginLeft = 0; s.backgroundColor = Cream; s.color = Deep; s.fontSize = 12; s.unityFontStyleAndWeight = FontStyle.Bold; Hud.Radius(s, 12); Hud.Border(s, 2, Teal); Hud.Pad(s, 0, 0); });
                 var badge = Hud.S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.right = -4; s.top = -4; s.width = 14; s.height = 14; s.backgroundColor = Red; Hud.Radius(s, 7); Hud.Border(s, 2, Cream); s.display = DisplayStyle.None; });
                 b.Add(badge); _toolbar.Add(b); _tools[sc] = b; _badges[sc] = badge;
             }
@@ -69,7 +69,7 @@ namespace Bootman.Game.Ui
 
             // Modal: dimmed backdrop, one card with header, scrolling body
             _modal = Hud.S(new VisualElement { name = "menu-modal" }, s => { s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0; s.backgroundColor = new Color(0, 0, 0, .55f); s.alignItems = Align.Center; s.justifyContent = Justify.Center; s.display = DisplayStyle.None; });
-            var card = Hud.S(new VisualElement { name = "menu-card" }, s => { s.backgroundColor = Navy; Hud.Radius(s, 18); Hud.Border(s, 2, Teal); Hud.Pad(s, 12, 14); s.width = Length.Percent(94); s.maxWidth = 520; s.height = Length.Percent(84); });
+            var card = Hud.S(new VisualElement { name = "menu-card" }, s => { s.backgroundColor = Navy; Hud.Radius(s, 18); Hud.Border(s, 2, Teal); Hud.Pad(s, 12, 14); s.width = Length.Percent(94); s.maxWidth = 520; s.height = Length.Percent(76); });
             var head = Hud.S(new VisualElement(), s => { s.flexDirection = FlexDirection.Row; s.alignItems = Align.Center; s.marginBottom = 8; s.flexShrink = 0; });
             _title = Hud.L("", 22, Gold, true); _title.style.flexGrow = 1;
             _wallet = Hud.L("", 14, Cream, true);
@@ -78,17 +78,21 @@ namespace Bootman.Game.Ui
             Hud.S(close, s => { s.width = 40; s.height = 40; s.backgroundColor = Teal; s.color = Color.white; s.fontSize = 16; s.unityFontStyleAndWeight = FontStyle.Bold; Hud.Radius(s, 12); Hud.Border(s, 0, Teal); s.marginLeft = 0; s.marginRight = 0; });
             head.Add(_title); head.Add(_wallet); head.Add(close); card.Add(head);
             var scroll = new ScrollView(ScrollViewMode.Vertical) { name = "menu-scroll" }; scroll.style.flexGrow = 1;
-            _body = scroll.contentContainer; card.Add(scroll);
+            // Drag to scroll; Unity's default grey scrollbar is hidden because it clashes with the navy theme
+            scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden; scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            _body = scroll.contentContainer; _body.style.paddingBottom = 18; card.Add(scroll);
             _modal.Add(card); _root.Add(_modal);
             _modal.RegisterCallback<PointerDownEvent>(e => { if (e.target == _modal) Close(); }); // tap outside the card closes
             UpdateBadges();
         }
 
-        public void SetVisible(bool on) { _toolbar.style.display = on ? DisplayStyle.Flex : DisplayStyle.None; if (!on) Close(); }
+        bool _visible = true;
+        public void SetVisible(bool on) { _visible = on; if (!on) Close(); _toolbar.style.display = on && !IsOpen ? DisplayStyle.Flex : DisplayStyle.None; }
 
         public void Open(MenuScreen screen)
         {
             Current = screen; bool was = IsOpen; IsOpen = true; _modal.style.display = DisplayStyle.Flex; _modal.BringToFront();
+            _toolbar.style.display = DisplayStyle.None; // one thing at a time: the rail returns when the menu closes
             Rebuild();
             if (!was) OpenChanged?.Invoke(true);
         }
@@ -96,7 +100,7 @@ namespace Bootman.Game.Ui
         public void Close()
         {
             if (!IsOpen) return;
-            IsOpen = false; _modal.style.display = DisplayStyle.None; _live.Clear(); OpenChanged?.Invoke(false);
+            IsOpen = false; _modal.style.display = DisplayStyle.None; _live.Clear(); if (_visible) _toolbar.style.display = DisplayStyle.Flex; OpenChanged?.Invoke(false);
         }
 
         /// <summary>Call every frame while the patrol HUD is showing. Timers refresh four times a second; the open
@@ -379,7 +383,7 @@ namespace Bootman.Game.Ui
         {
             Section("Community");
             var req = Community.Current(s);
-            var c = Card("Neighbourhood request", MenuText.CommunityStage(req), req != null && req.Stage == "asking" ? "NEW" : null);
+            var c = Card("Neighborhood request", MenuText.CommunityStage(req), req != null && req.Stage == "asking" ? "NEW" : null);
             if (req != null && req.Stage == "asking")
             {
                 Btn(c, "DONATE " + MenuText.Credits(Community.Donation).ToUpperInvariant(), ButtonStyle.Gold, s.Credits >= Community.Donation, () =>
@@ -389,7 +393,7 @@ namespace Bootman.Game.Ui
             Stat(c, "Donated so far", MenuText.Credits(s.Community.Donated));
             Stat(c, "Helpers on your side", s.Community.Helpers.Count.ToString());
             Stat(c, "Cars booted in total", s.Community.TotalBooted.ToString());
-            Note(c, "A neighbour asks about once every " + Community.Every + " booted cars.", Muted);
+            Note(c, "A neighbor asks about once every " + Community.Every + " booted cars.", Muted);
 
             Section("Boot Girl");
             if (s.RivalQueue.Count == 0)
@@ -415,10 +419,10 @@ namespace Bootman.Game.Ui
             var today = _ctx.Today().Date; int count = DailyBoots.Booted(s, DailyBoots.Key(today));
             var c = Card("Cars booted today", null);
             c.Add(Hud.S(Hud.L(count.ToString(), 44, Gold, true), st => st.unityTextAlign = TextAnchor.MiddleCenter));
-            Section("Last 7 days");
+            Section("Last 7 days, newest first");
             var week = Card("Daily tally", null); int max = 1; var counts = new int[7];
             for (int i = 0; i < 7; i++) { counts[i] = DailyBoots.Booted(s, DailyBoots.Key(today.AddDays(i - 6))); max = Math.Max(max, counts[i]); }
-            for (int i = 0; i < 7; i++)
+            for (int i = 6; i >= 0; i--)
             {
                 var day = today.AddDays(i - 6);
                 var row = Hud.S(new VisualElement(), st => { st.flexDirection = FlexDirection.Row; st.alignItems = Align.Center; st.marginTop = 4; });

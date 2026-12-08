@@ -76,11 +76,11 @@ namespace Bootman.Game.Ui
             if (r == null) return "Nobody is asking right now.";
             switch (r.Stage)
             {
-                case "pending": return "A neighbour is waiting to talk to you.";
-                case "approach": return "A neighbour is walking over.";
-                case "asking": return "A neighbour is asking for a " + Credits(Community.Donation) + " donation to help the community.";
+                case "pending": return "A neighbor is waiting to talk to you.";
+                case "approach": return "A neighbor is walking over.";
+                case "asking": return "A neighbor is asking for a " + Credits(Community.Donation) + " donation to help the community.";
                 case "blessing": return "Thank you. A helper will look out for your boots.";
-                default: return "The neighbour is heading off.";
+                default: return "The neighbor is heading off.";
             }
         }
     }
