@@ -90,6 +90,8 @@ namespace Bootman.Tests
             Assert.AreEqual(JobStatus.Parked, s.Job(legal).Status, "legal car cannot be booted");
 
             var id = s.Jobs.First(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible && !FrontLot.Get(j.SlotId).InFireLane).SlotId;
+            Assert.IsTrue(d.TestPaint(id, VehicleLooks.Black), "booted car is painted clean black (Chris's black-car reference)");
+            yield return null;
             d.TestInspect(id);
             yield return new WaitForSeconds(.5f);
             yield return Shot("03-inspection");
