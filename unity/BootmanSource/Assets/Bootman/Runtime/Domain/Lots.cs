@@ -13,13 +13,19 @@ namespace Bootman.Domain
     /// <summary>
     /// Every parking position in town. The front lot keeps its approved Unity geometry (FrontLot). The Courtyard, Rear and
     /// Market lots are ported from release 83 as rules data: bay count, zones and starting cars follow engine.js
-    /// (zonePatterns and the initial-case formula). Their coordinates are the art thread's lot plans (centred island,
-    /// ring aisle, building at +Z, entrance bottom centre; LotPlan.cs must match within 1 cm).
+    /// (zonePatterns and the initial-case formula). Two sets of coordinates exist for them: the web game's plain grid,
+    /// which the default LotGeometry routes are built for, and the art thread's lot plans (centred island, ring aisle,
+    /// building at +Z, entrance bottom centre; LotPlan.cs must match within 1 cm). UseArtPlan picks one. It must be
+    /// switched on in the same merge that brings in the art thread's PlanLotGeometry, or routes will not fit the bays.
     /// Not included: the web game's curb spaces, the limo and the Level 3 expansion lots.
     /// </summary>
     public static class Lots
     {
         public const float GridX = 6.8f, GridZ = 6.1f;
+        public static readonly bool UseArtPlan = false;
+        /// <summary>The art plan's x, z, heading for a bay (1-based), whichever set is in use.</summary>
+        public static float[] Plan(string area, int bay) => Layout[area][bay - 1];
+        public static bool PlanFireLane(string slotId) => FireLaneBays.Contains(slotId);
         public static readonly List<SlotDef> All = new List<SlotDef>();
         static readonly Dictionary<string, SlotDef> ById = new Dictionary<string, SlotDef>();
         static readonly Dictionary<string, List<SlotDef>> ByArea = new Dictionary<string, List<SlotDef>>();
@@ -63,22 +69,25 @@ namespace Bootman.Domain
                         : zone == "paid" ? (i % 4 == 0 ? "paid" : i % 5 == 0 ? "grace" : "unpaid") : choices[i % Math.Min(2, choices.Length)]);
                     int color = original.Item2 >= 0 ? original.Item2 : running * 3 % 11; // the web palette has 11 colours; black only arrives later
                     string type = original.Item3 ?? VehicleLooks.BodyTypes[i % VehicleLooks.BodyTypes.Length];
-                    var at = Layout[area.Id][i]; string slotId = $"{area.Id}-{i + 1:00}";
-                    All.Add(new SlotDef(slotId, i + 1, zone, at[0], at[1], at[2], FireLaneBays.Contains(slotId), new Vehicle { Serial = 0, CaseId = caseId, ColorIndex = color, Type = type }, area.Id));
+                    string slotId = $"{area.Id}-{i + 1:00}";
+                    var at = UseArtPlan ? Layout[area.Id][i] : new[] { (i % cols - (cols - 1) / 2f) * GridX, .8f + (i / cols) * GridZ, 0f };
+                    All.Add(new SlotDef(slotId, i + 1, zone, at[0], at[1], at[2], UseArtPlan && FireLaneBays.Contains(slotId), new Vehicle { Serial = 0, CaseId = caseId, ColorIndex = color, Type = type }, area.Id));
                     running++;
                 }
                 // The courtyard has a separate fire-lane opening that starts empty.
-                if (area.Id == "courtyard") { All.Add(new SlotDef("courtyard-firelane", 0, "fire", -12.2f, 3f, 180f, true, new Vehicle { Serial = 0, CaseId = "fire", ColorIndex = 0, Type = "sedan" }, area.Id, startsVacant: true)); running++; }
+                if (area.Id == "courtyard") { All.Add(new SlotDef("courtyard-firelane", 0, "fire", UseArtPlan ? -12.2f : -(cols * GridX) / 2f - 2f, UseArtPlan ? 3f : -3.55f, UseArtPlan ? 180f : 0f, true, new Vehicle { Serial = 0, CaseId = "fire", ColorIndex = 0, Type = "sedan" }, area.Id, startsVacant: true)); running++; }
             }
             // Brian's limousine lies across Rear lot bays 17-19 (Secret.cs). It has its own position so it can be booted,
             // and stays empty until the secret is found. Bays 17-19 are not side by side in the current Rear lot plan, so
             // this position (between bays 17 and 18, across the island) is PROVISIONAL until the art plan gives the limo a place.
-            All.Add(new SlotDef(Secret.LimoId, 17, "double", 0f, -6.5f, 90f, false,
+            var bays = Secret.LimoBays.Select(id => All.First(sl => sl.Id == id)).ToList();
+            All.Add(new SlotDef(Secret.LimoId, 17, "double", UseArtPlan ? 0f : bays.Average(b => b.X), UseArtPlan ? -6.5f : bays.Average(b => b.Z), 90f, false,
                 new Vehicle { Serial = 0, CaseId = "double", ColorIndex = VehicleLooks.Black, Type = "limo" }, Secret.Area, startsVacant: true) { Special = true });
-            foreach (var s in All) { ById[s.Id] = s; if (!ByArea.TryGetValue(s.Area, out var list)) ByArea[s.Area] = list = new List<SlotDef>(); list.Add(s); }
+            foreach (var s in All) { ById[s.Id] = s; if (!ByArea.TryGetValue(s.Area, out var list)) ByArea[s.Area] = list = new List<SlotDef>(); if (!s.Special) list.Add(s); }
         }
 
         public static SlotDef Get(string id) => id != null && ById.TryGetValue(id, out var s) ? s : null;
+        /// <summary>The marked positions of a lot. The limo's own position is not one of them: use Get(Secret.LimoId).</summary>
         public static IReadOnlyList<SlotDef> In(string area) => area != null && ByArea.TryGetValue(area, out var list) ? list : (IReadOnlyList<SlotDef>)Array.Empty<SlotDef>();
         public static string AreaOf(string slotId) => Get(slotId)?.Area;
         public static bool Playable(string area) => ByArea.ContainsKey(area ?? "");

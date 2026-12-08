@@ -1155,14 +1155,18 @@ namespace Bootman.Tests
         }
 
         [Test]
-        public void OtherLotsUseTheArtPlanCoordinates()
+        public void ArtPlanCoordinatesAreHeldForEveryOtherLotBay()
         {
-            var c1 = Lots.Get("courtyard-01"); Assert.AreEqual(-3.5f, c1.X); Assert.AreEqual(-5f, c1.Z); Assert.AreEqual(90f, c1.HeadingDeg);
-            var s20 = Lots.Get("service-20"); Assert.AreEqual(-2.75f, s20.X); Assert.AreEqual(-9.5f, s20.Z); Assert.AreEqual(90f, s20.HeadingDeg);
-            var m8 = Lots.Get("market-08"); Assert.AreEqual(-10.8f, m8.X); Assert.AreEqual(2f, m8.Z); Assert.AreEqual(180f, m8.HeadingDeg); Assert.IsTrue(m8.InFireLane);
-            Assert.IsTrue(Lots.Get("service-10").InFireLane); Assert.IsTrue(Lots.Get("courtyard-firelane").InFireLane); Assert.AreEqual(-12.2f, Lots.Get("courtyard-firelane").X);
-            foreach (var area in new[] { "courtyard", "service", "market" })
-            { var bays = Lots.In(area).Where(x => !x.Special).ToList(); Assert.AreEqual(bays.Count, bays.Select(b => (b.X, b.Z)).Distinct().Count(), area + " positions are distinct"); }
+            CollectionAssert.AreEqual(new[] { -3.5f, -5f, 90f }, Lots.Plan("courtyard", 1)); CollectionAssert.AreEqual(new[] { -2.75f, -9.5f, 90f }, Lots.Plan("service", 20));
+            CollectionAssert.AreEqual(new[] { -10.8f, 2f, 180f }, Lots.Plan("market", 8)); Assert.IsTrue(Lots.PlanFireLane("market-08")); Assert.IsTrue(Lots.PlanFireLane("service-10"));
+            foreach (var area in Areas.Core.Where(a => a.Id != "front"))
+            {
+                var plan = Enumerable.Range(1, area.Capacity).Select(b => Lots.Plan(area.Id, b)).ToList();
+                Assert.AreEqual(area.Capacity, plan.Select(p => (p[0], p[1])).Distinct().Count(), area.Id + " plan positions are distinct");
+                var bays = Lots.In(area.Id).Where(x => !x.Special && x.Bay > 0).ToList();
+                Assert.AreEqual(bays.Count, bays.Select(b => (b.X, b.Z)).Distinct().Count(), area.Id + " positions in use are distinct");
+                if (Lots.UseArtPlan) foreach (var b in bays) { Assert.AreEqual(Lots.Plan(area.Id, b.Bay)[0], b.X); Assert.AreEqual(Lots.Plan(area.Id, b.Bay)[1], b.Z); Assert.AreEqual(Lots.Plan(area.Id, b.Bay)[2], b.HeadingDeg); }
+            }
         }
     }
 }
