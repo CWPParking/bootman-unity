@@ -88,6 +88,10 @@ namespace Bootman.Tests
                 Shot(d, "03a-contact");
                 yield return WaitFor(() => g.Wait < g.ShotDuration * .5, 3, "mid flight");
                 Assert.Greater(d.BallLocal.y, 15f, "a 480 ft homer is high in the air at mid flight");
+                Assert.IsTrue(d.TrailVisible, "golden trail while the ball flies");
+                Assert.Less((d.TrailStart - d.SweetSpot).magnitude, .02f, "the trail starts at the bat's sweet spot");
+                Assert.Less((d.TrailEnd - d.transform.TransformPoint(d.BallLocal)).magnitude, 1.5f, "and ends at the ball");
+                Assert.Less((d.SweetSpot - d.transform.TransformPoint(B.ContactPoint)).magnitude, .3f, "bat held at contact while the ball is in the air");
                 Assert.AreEqual("HOME RUN!", d.Hud.BannerText, "celebration call once the ball is on its way out");
                 Assert.AreEqual("480 FT", d.Hud.BannerDistance); Assert.AreEqual("NEW PERSONAL BEST!", d.Hud.BannerRibbon);
                 yield return WaitFor(() => d.SparksVisible > 20, 2, "fireworks");

@@ -25,6 +25,8 @@ namespace Bootman.Game
         DerbyGame _g; Camera _cam; B.Built _park; PersonView _pitcher; DerbyHud _hud;
         Transform _ball; GameObject _shadow, _bat; Transform _sleeveL, _sleeveR, _foreL, _foreR, _handL, _handR, _watch, _watchFace; readonly Transform[] _trail = new Transform[TrailDots];
         UnityEngine.Rendering.AmbientMode _ambMode; Color _ambSky, _ambEq, _ambGround;
+        const int TrailPoints = 40; LineRenderer _trailLine; readonly Vector3[] _trailPts = new Vector3[TrailPoints];
+        bool _hitHold;
         const int Bursts = 6, SparksPerBurst = 22;
         readonly Transform[] _sparks = new Transform[Bursts * SparksPerBurst]; float _fireT = 99f; bool _celebrated;
         /// <summary>Longest homer of this play session (across replays): beating it earns the NEW PERSONAL BEST ribbon.</summary>
@@ -44,6 +46,11 @@ namespace Bootman.Game
         public Vector3 BatKnob => _bat.transform.position;
         public Vector3 BatTip => _bat.transform.TransformPoint(0, BatLen, 0);
         public bool TestSetPower(float p) => _g.SetPower(p);
+        /// <summary>Where the bat meets the ball on the barrel (world). The golden trail starts here.</summary>
+        public Vector3 SweetSpot => _bat.transform.TransformPoint(0, SweetAlong, 0);
+        public bool TrailVisible => _trailLine.enabled;
+        public Vector3 TrailStart => _trailLine.GetPosition(0);
+        public Vector3 TrailEnd => _trailLine.GetPosition(_trailLine.positionCount - 1);
         public bool FireworksActive => _fireT < FireworksSeconds;
         public int SparksVisible { get { int n = 0; foreach (var t in _sparks) if (t.gameObject.activeSelf) n++; return n; } }
         public float BatLength { get { var r = _bat.GetComponentsInChildren<Renderer>(); var b = r[0].bounds; foreach (var x in r) b.Encapsulate(x.bounds); return b.size.magnitude; } }
@@ -97,6 +104,14 @@ namespace Bootman.Game
             var dotMat = Mats.Get(Mats.Hex("#ffdb6c"), .2f, false, true);
             for (int i = 0; i < TrailDots; i++) _trail[i] = Shapes.Ball("TrailDot", transform, Vector3.zero, Vector3.one * .3f, dotMat).transform;
 
+            // Golden trail: one glowing line from the bat's sweet spot to the ball, thin at the bat and wider at the ball.
+            var lineGo = Shapes.Node("BallTrail", transform, Vector3.zero);
+            _trailLine = lineGo.AddComponent<LineRenderer>();
+            _trailLine.useWorldSpace = true; _trailLine.sharedMaterial = BeerPongArt.DecalMaterial(Texture2D.whiteTexture, Color.white);
+            _trailLine.startColor = new Color(1f, .8f, .25f, .95f); _trailLine.endColor = new Color(1f, .93f, .6f, .95f);
+            _trailLine.numCapVertices = 4; _trailLine.numCornerVertices = 2; _trailLine.alignment = LineAlignment.View;
+            _trailLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; _trailLine.receiveShadows = false; _trailLine.enabled = false;
+
             var gold = Mats.Get(new Color(1f, .82f, .35f), .2f, false, true); var teal = Mats.Get(new Color(.45f, 1f, .85f), .2f, false, true); var white = Mats.Get(new Color(1f, .97f, .9f), .2f, false, true);
             for (int i = 0; i < _sparks.Length; i++)
             {
@@ -141,7 +156,7 @@ namespace Bootman.Game
 
         // ---------------------------------------------------------------- first-person arms and bat
 
-        const float BatLen = .86f;
+        const float BatLen = .86f, SweetAlong = .62f;
         static readonly Vector3 Eye = new Vector3(-.7f, 1.55f, -2.3f);
         static readonly Vector3 ShoulderL = new Vector3(-1.5f, 1.2f, -2.05f), ShoulderR = new Vector3(-.5f, .62f, -2.1f);
         // Swing key frames: where the hands are and where the bat points (ready, contact over the plate, follow-through).
@@ -181,7 +196,9 @@ namespace Bootman.Game
         {
             // Swing: to contact in 0.11 s, through in the next 0.2 s, hold, then back to ready. Loading as the pitch comes in.
             float phase = _swingT < .11f ? _swingT / .11f : _swingT < .31f ? 1 + (_swingT - .11f) / .2f : _swingT < .7f ? 2 : Mathf.Lerp(2, 0, Mathf.Clamp01((_swingT - .7f) / .3f));
-            if (_swingT >= .7f) phase = Mathf.Min(phase, 2); // return path retraces the swing
+            // A batted ball: the bat stays level where it met the ball (the trail starts on its barrel) until the ball is down.
+            if (Flying) { _hitHold = true; phase = Mathf.Min(phase, 1); }
+            else if (_hitHold) { _hitHold = false; _swingT = 99f; phase = 0; }
             float load = _g.Phase == DerbyPhase.Playing && _g.Wait <= 0 ? Mathf.Clamp01((float)_g.PitchProgress * 1.3f) : 0;
             SwingPose(phase, out var grip, out var aim);
             if (phase < .01f) { grip += new Vector3(-.05f, .03f, -.07f) * load + new Vector3(0, Mathf.Sin(_clock * 2.2f) * .008f, 0); aim = (aim + new Vector3(-.06f, 0, -.1f) * load).normalized; }
@@ -373,7 +390,7 @@ namespace Bootman.Game
                 size = .16f + pos.magnitude * .011f; // keep the ball readable all the way to the fence
                 for (int i = 0; i < TrailDots; i++)
                 {
-                    float ti = (i + 1) / (float)(TrailDots + 1); bool on = ti < t;
+                    float ti = (i + 1) / (float)(TrailDots + 1); bool on = false && ti < t; // the golden line replaces the dots
                     _trail[i].gameObject.SetActive(on);
                     if (on) { var tp = FlightPoint(s, ti); _trail[i].localPosition = tp; _trail[i].localScale = Vector3.one * (.1f + tp.magnitude * .006f); }
                 }
@@ -384,9 +401,27 @@ namespace Bootman.Game
                 if (_g.Phase == DerbyPhase.Playing && _g.Wait <= 0) { pos = PitchPoint(_g.Pitch, (float)Math.Min(1.18, _g.PitchProgress)); size = .11f; }
                 else { pos = PitchPoint(_g.Pitch ?? _g.PitchDeck[0], 0); show = _g.Phase != DerbyPhase.Playing; } // swing and a miss: ball is in the mitt
             }
+            UpdateTrail();
             _ball.gameObject.SetActive(show); _ball.localPosition = pos; _ball.localScale = Vector3.one * size;
             _shadow.SetActive(show); _shadow.transform.localPosition = new Vector3(pos.x, pos.z > B.MoundZ - 3 && pos.z < B.MoundZ + 3 ? .26f : .03f, pos.z);
             float sc = size * 2.4f + pos.y * .05f; _shadow.transform.localScale = new Vector3(sc, sc, 1);
+        }
+
+        /// <summary>The line runs from the sweet spot on the barrel along the exact flight path to the ball.</summary>
+        void UpdateTrail()
+        {
+            bool on = Flying && FlightT > .01f; _trailLine.enabled = on;
+            if (!on) return;
+            var s = _g.LastShot; float t = FlightT; var start = transform.InverseTransformPoint(SweetSpot);
+            for (int i = 0; i < TrailPoints; i++)
+            {
+                float u = i / (float)(TrailPoints - 1); var p = FlightPoint(s, t * u);
+                // ease the first stretch from the barrel onto the flight path so the line leaves the bat cleanly
+                _trailPts[i] = transform.TransformPoint(Vector3.Lerp(start, p, Mathf.Clamp01(t * u / .06f)));
+            }
+            _trailLine.positionCount = TrailPoints; _trailLine.SetPositions(_trailPts);
+            float far = FlightPoint(s, t).magnitude;
+            _trailLine.startWidth = .035f; _trailLine.endWidth = .05f + far * .009f;
         }
 
         /// <summary>Timing cue at the plate, as in the web game: the contact ring turns green and bold while a swing would
