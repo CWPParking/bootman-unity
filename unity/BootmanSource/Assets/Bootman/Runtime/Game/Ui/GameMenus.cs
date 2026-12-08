@@ -61,8 +61,17 @@ namespace Bootman.Game.Ui
             foreach (var (screen, label) in new[] { (MenuScreen.Shop, "SHOP"), (MenuScreen.Gear, "GEAR"), (MenuScreen.Alex, "ALEX"), (MenuScreen.Phone, "PHONE"), (MenuScreen.Today, "TODAY"), (MenuScreen.Settings, "SET") })
             {
                 var sc = screen;
-                var b = new Button(() => Open(sc)) { text = label, name = "menu-" + label.ToLowerInvariant() };
-                Hud.S(b, s => { s.width = 58; s.height = 40; s.marginBottom = 5; s.marginLeft = 0; s.backgroundColor = Cream; s.color = Deep; s.fontSize = 12; s.unityFontStyleAndWeight = FontStyle.Bold; Hud.Radius(s, 12); Hud.Border(s, 2, Teal); Hud.Pad(s, 0, 0); });
+                var b = new Button(() => Open(sc)) { name = "menu-" + label.ToLowerInvariant() };
+                Hud.S(b, s => { s.width = 58; s.height = 46; s.marginBottom = 4; s.marginLeft = 0; s.backgroundColor = Cream; s.color = Deep; s.fontSize = 12; s.unityFontStyleAndWeight = FontStyle.Bold; Hud.Radius(s, 12); Hud.Border(s, 2, Teal); Hud.Pad(s, 0, 0); s.alignItems = Align.Center; s.justifyContent = Justify.Center; });
+                // Icon art (Resources/Ui/Icons) over a small caption; the caption alone remains if the icon is missing
+                var icon = Resources.Load<Texture2D>("Ui/Icons/menu_" + label.ToLowerInvariant());
+                if (icon != null)
+                {
+                    var img = Hud.S(new VisualElement { name = "menu-icon", pickingMode = PickingMode.Ignore }, s => { s.width = 28; s.height = 28; s.backgroundImage = new StyleBackground(icon); s.flexShrink = 0; });
+                    b.Add(img);
+                    b.Add(Hud.S(Hud.L(label == "SET" ? "SETTINGS" : label, 8, Deep, true), s => { s.unityTextAlign = TextAnchor.MiddleCenter; s.marginTop = -1; }));
+                }
+                else b.text = label;
                 var badge = Hud.S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.right = -4; s.top = -4; s.width = 14; s.height = 14; s.backgroundColor = Red; Hud.Radius(s, 7); Hud.Border(s, 2, Cream); s.display = DisplayStyle.None; });
                 b.Add(badge); _toolbar.Add(b); _tools[sc] = b; _badges[sc] = badge;
             }
@@ -81,13 +90,42 @@ namespace Bootman.Game.Ui
             var scroll = new ScrollView(ScrollViewMode.Vertical) { name = "menu-scroll" }; scroll.style.flexGrow = 1;
             // Drag to scroll; Unity's default grey scrollbar is hidden because it clashes with the navy theme
             scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden; scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            _scroll = scroll; _body = scroll.contentContainer; _body.style.paddingBottom = 18; card.Add(scroll);
+            _scroll = scroll; _body = scroll.contentContainer; _body.style.paddingBottom = 18;
+            // Soft edges: rows fade into the card instead of being sliced by the scroll area's clip line
+            var wrap = Hud.S(new VisualElement { name = "menu-scroll-wrap" }, s => { s.flexGrow = 1; s.flexShrink = 1; s.overflow = Overflow.Hidden; });
+            wrap.Add(scroll); _fadeTop = Fade(true); _fadeBottom = Fade(false); wrap.Add(_fadeTop); wrap.Add(_fadeBottom); card.Add(wrap);
+            scroll.verticalScroller.valueChanged += _ => UpdateFades();
+            _body.RegisterCallback<GeometryChangedEvent>(_ => UpdateFades());
             // With the scrollbar hidden, say plainly when there is more below
             _more = Hud.S(Hud.L("SCROLL FOR MORE", 11, Gold, true), s => { s.unityTextAlign = TextAnchor.MiddleCenter; s.marginTop = 4; s.flexShrink = 0; s.backgroundColor = Deep; Hud.Radius(s, 8); Hud.Pad(s, 3, 8); s.alignSelf = Align.Center; s.visibility = Visibility.Hidden; });
             _more.name = "menu-more"; _more.pickingMode = PickingMode.Ignore; card.Add(_more);
             _modal.Add(card); _root.Add(_modal);
             _modal.RegisterCallback<PointerDownEvent>(e => { if (e.target == _modal) Close(); }); // tap outside the card closes
             UpdateBadges();
+        }
+
+        VisualElement _fadeTop, _fadeBottom;
+
+        // UI Toolkit has no gradient fill without a texture, so the fade is a stack of thin strips of the card colour.
+        static VisualElement Fade(bool top)
+        {
+            const int strips = 8; const float h = 3f;
+            var f = Hud.S(new VisualElement { name = top ? "menu-fade-top" : "menu-fade-bottom", pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = 0; s.right = 0; s.height = strips * h; if (top) s.top = 0; else s.bottom = 0; s.visibility = Visibility.Hidden; });
+            for (int i = 0; i < strips; i++)
+            {
+                float a = top ? 1f - i / (float)strips : (i + 1) / (float)strips;
+                var strip = new VisualElement { pickingMode = PickingMode.Ignore };
+                strip.style.height = h; strip.style.backgroundColor = new Color(Navy.r, Navy.g, Navy.b, a * a);
+                f.Add(strip);
+            }
+            return f;
+        }
+
+        void UpdateFades()
+        {
+            float y = _scroll.scrollOffset.y, hidden = _body.layout.height - _scroll.contentViewport.layout.height - y;
+            _fadeTop.style.visibility = y > 2 ? Visibility.Visible : Visibility.Hidden;
+            _fadeBottom.style.visibility = hidden > 6 ? Visibility.Visible : Visibility.Hidden;
         }
 
         bool _visible = true;
@@ -118,7 +156,7 @@ namespace Bootman.Game.Ui
             if (!IsOpen) return;
             if (s.Revision != _seenRevision) Rebuild(); else foreach (var f in _live) f();
             float hidden = _body.layout.height - _scroll.contentViewport.layout.height - _scroll.scrollOffset.y;
-            _more.style.visibility = hidden > 6 ? Visibility.Visible : Visibility.Hidden;
+            _more.style.visibility = hidden > 6 ? Visibility.Visible : Visibility.Hidden; UpdateFades();
             _wallet.text = MenuText.Credits(s.Credits);
         }
 

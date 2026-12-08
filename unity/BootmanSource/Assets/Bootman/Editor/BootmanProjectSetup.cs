@@ -49,6 +49,22 @@ namespace Bootman.EditorTools
             Debug.Log("[Bootman] Local save deleted from " + Application.persistentDataPath);
         }
 
+        /// <summary>HUD/menu icons are UI art: no mipmaps, bilinear, uncompressed, so they stay crisp at small sizes.</summary>
+        static void ConfigureUiIcons()
+        {
+            const string dir = Root + "/Resources/Ui/Icons";
+            if (!Directory.Exists(dir)) return;
+            foreach (var file in Directory.GetFiles(dir, "*.png"))
+            {
+                var path = file.Replace('\\', '/');
+                if (!(AssetImporter.GetAtPath(path) is TextureImporter ti)) continue;
+                if (ti.textureType == TextureImporterType.GUI && !ti.mipmapEnabled && ti.textureCompression == TextureImporterCompression.Uncompressed) continue;
+                ti.textureType = TextureImporterType.GUI; ti.mipmapEnabled = false; ti.filterMode = FilterMode.Bilinear;
+                ti.textureCompression = TextureImporterCompression.Uncompressed; ti.alphaIsTransparency = true;
+                ti.SaveAndReimport();
+            }
+        }
+
         public static void Setup(bool openScene)
         {
             // Compile shader variants synchronously in the Editor so first frames (landing view, batch screenshots) never
@@ -65,6 +81,8 @@ namespace Bootman.EditorTools
             Directory.CreateDirectory(Root + "/Resources");
             if (!File.Exists(ThemePath)) File.WriteAllText(ThemePath, "@import url(\"unity-theme://default\");\n");
             AssetDatabase.ImportAsset(ThemePath);
+
+            ConfigureUiIcons();
 
             var panel = AssetDatabase.LoadAssetAtPath<PanelSettings>(PanelPath);
             if (panel == null)

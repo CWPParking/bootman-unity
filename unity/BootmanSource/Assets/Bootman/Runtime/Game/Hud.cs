@@ -207,6 +207,9 @@ namespace Bootman.Game
         public VisualElement Root => _root;
         public void SetVisible(bool on) { _root.style.display = on ? DisplayStyle.Flex : DisplayStyle.None; }
 
+        public bool SheetVisible => _sheet.style.display == DisplayStyle.Flex;
+        /// <summary>Removes every toast on screen (arriving at another lot).</summary>
+        public void ClearToasts() => _toastBox.Clear();
         public void HideSheet() { _sheet.style.display = DisplayStyle.None; _sheetKey = null; }
 
         public void SetSheet(SheetModel m)
