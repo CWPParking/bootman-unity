@@ -65,4 +65,27 @@ namespace Bootman.Game
 
         public void Delete() { if (File.Exists(Primary)) File.Delete(Primary); if (File.Exists(Backup)) File.Delete(Backup); }
     }
+
+    /// <summary>Mini-game records (best score / rounds played), stored apart from the patrol save like the web game's
+    /// bootman-sidequests-v1 key. Loaded values pass through QuestRecords.Restore, so tampered bests reset to 0.</summary>
+    public sealed class QuestRecordStore
+    {
+        readonly string _dir;
+        public QuestRecordStore(string dir = null) { _dir = dir ?? Application.persistentDataPath; }
+        string PathFor => Path.Combine(_dir, SideQuests.RecordKey + ".json");
+
+        public QuestRecords Load()
+        {
+            try { return QuestRecords.Restore(File.Exists(PathFor) ? JsonUtility.FromJson<QuestRecords>(File.ReadAllText(PathFor)) : null); }
+            catch (Exception) { return QuestRecords.Restore(null); }
+        }
+
+        public void Save(QuestRecords r)
+        {
+            Directory.CreateDirectory(_dir);
+            var tmp = PathFor + ".tmp"; File.WriteAllText(tmp, JsonUtility.ToJson(r));
+            if (File.Exists(PathFor)) File.Delete(PathFor);
+            File.Move(tmp, PathFor);
+        }
+    }
 }

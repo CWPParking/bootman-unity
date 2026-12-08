@@ -84,11 +84,15 @@ namespace Bootman.Game
             return n;
         }
 
-        float _hipDrop, _torso, _ulLx, _llLx, _ulRx, _llRx, _uaLx, _uaRx, _uaOut, _faX, _headX;
+        float _hipDrop, _torso, _ulLx, _llLx, _ulRx, _llRx, _uaLx, _uaRx, _outL, _outR, _faLx, _faRx, _headX;
 
         /// <summary>Angles in degrees about the character's right axis (negative = forward), as PersonView computes them.</summary>
         public void Apply(float hipDrop, float torso, float ulL, float llL, float ulR, float llR, float uaL, float uaR, float armOut, float forearm, float head)
-        { _hipDrop = hipDrop; _torso = torso; _ulLx = ulL; _llLx = llL; _ulRx = ulR; _llRx = llR; _uaLx = uaL; _uaRx = uaR; _uaOut = armOut; _faX = forearm; _headX = head; }
+        => ApplyFull(hipDrop, torso, ulL, llL, ulR, llR, uaL, uaR, armOut, armOut, forearm, forearm, head);
+
+        /// <summary>Like Apply, with separate left/right arm values (throwing, one-handed reaching).</summary>
+        public void ApplyFull(float hipDrop, float torso, float ulL, float llL, float ulR, float llR, float uaL, float uaR, float outL, float outR, float faL, float faR, float head)
+        { _hipDrop = hipDrop; _torso = torso; _ulLx = ulL; _llLx = llL; _ulRx = ulR; _llRx = llR; _uaLx = uaL; _uaRx = uaR; _outL = outL; _outR = outR; _faLx = faL; _faRx = faR; _headX = head; }
 
         void LateUpdate()
         {
@@ -102,9 +106,9 @@ namespace Bootman.Game
             Rot(_head, _headX, right);
             Rot(_ulL, _ulLx, right); Rot(_llL, _llLx, right);
             Rot(_ulR, _ulRx, right); Rot(_llR, _llRx, right);
-            Rot(_uaL, _uaLx, right); Rot(_uaL, _uaOut, -fwd);
-            Rot(_uaR, _uaRx, right); Rot(_uaR, _uaOut, fwd);
-            Rot(_faL, _faX, right); Rot(_faR, _faX, right);
+            Rot(_uaL, _uaLx, right); Rot(_uaL, _outL, -fwd);
+            Rot(_uaR, _uaRx, right); Rot(_uaR, _outR, fwd);
+            Rot(_faL, _faLx, right); Rot(_faR, _faRx, right);
         }
     }
 }

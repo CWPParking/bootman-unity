@@ -18,6 +18,7 @@ namespace Bootman.EditorTools
     {
         const string Root = "Assets/Bootman";
         const string ScenePath = Root + "/Scenes/FrontLot.unity";
+        const string PongScenePath = Root + "/Scenes/RedDoorBeerPong.unity";
         const string ThemePath = Root + "/Resources/BootmanRuntimeTheme.tss";
         const string PanelPath = Root + "/Resources/BootmanPanelSettings.asset";
 
@@ -26,7 +27,7 @@ namespace Bootman.EditorTools
             EditorApplication.delayCall += () =>
             {
                 if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-                if (!File.Exists(ScenePath) || AssetDatabase.LoadAssetAtPath<PanelSettings>(PanelPath) == null) Setup(false);
+                if (!File.Exists(ScenePath) || !File.Exists(PongScenePath) || AssetDatabase.LoadAssetAtPath<PanelSettings>(PanelPath) == null) Setup(false);
             };
         }
 
@@ -88,8 +89,20 @@ namespace Bootman.EditorTools
                 Debug.Log("[Bootman] Created " + ScenePath);
             }
 
-            var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();
+            if (!File.Exists(PongScenePath))
+            {
+                // Standalone Red Door Beer Pong scene (the same mini game also opens from the patrol HUD).
+                var previous = EditorSceneManager.GetActiveScene().path;
+                var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                new GameObject("RedDoorBeerPong").AddComponent<BeerPongBoot>();
+                EditorSceneManager.SaveScene(scene, PongScenePath);
+                if (!string.IsNullOrEmpty(previous)) EditorSceneManager.OpenScene(previous);
+                Debug.Log("[Bootman] Created " + PongScenePath);
+            }
+
+            var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath && s.path != PongScenePath).ToList();
             scenes.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
+            scenes.Insert(1, new EditorBuildSettingsScene(PongScenePath, true));
             EditorBuildSettings.scenes = scenes.ToArray();
             if (openScene && EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) EditorSceneManager.OpenScene(ScenePath);
         }
