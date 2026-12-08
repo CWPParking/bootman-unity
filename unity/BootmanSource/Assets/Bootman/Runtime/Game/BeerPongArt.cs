@@ -139,6 +139,20 @@ namespace Bootman.Game
             float v = y / 127f; var c = Color.Lerp(new Color(.86f, .54f, .38f), new Color(.09f, .18f, .34f), Mathf.Pow(v, .6f)); c.a = 1; return c;
         });
 
+        /// <summary>Sunset sky for the ballpark: golden horizon (low V) through pink to soft blue, with streaky
+        /// clouds lit from below. Meant for a very wide quad, so the cloud noise is stretched sideways.</summary>
+        public static Texture2D Sunset => Make("sunset", 256, 256, false, (x, y) =>
+        {
+            float v = y / 255f;
+            Color gold = new Color(1f, .8f, .5f), peach = new Color(.97f, .63f, .5f), mauve = new Color(.66f, .6f, .8f), blue = new Color(.4f, .5f, .76f);
+            Color c = v < .16f ? gold : v < .32f ? Color.Lerp(gold, peach, (v - .16f) / .16f) : v < .6f ? Color.Lerp(peach, mauve, (v - .32f) / .28f) : Color.Lerp(mauve, blue, (v - .6f) / .4f);
+            float n = Noise(x / 16f, y / 9f, 16, 29, 91) * .6f + Noise(x / 7f, y / 4f, 37, 64, 93) * .4f;
+            float cloud = Mathf.SmoothStep(.52f, .72f, n) * Mathf.SmoothStep(.17f, .3f, v) * (1 - Mathf.SmoothStep(.9f, 1f, v));
+            float under = Noise(x / 16f, (y - 5) / 9f, 16, 29, 91) * .6f + Noise(x / 7f, (y - 5) / 4f, 37, 64, 93) * .4f; // brighter where the cloud's underside faces the sun
+            var cc = Color.Lerp(new Color(1f, .74f, .56f), new Color(.5f, .46f, .62f), Mathf.Clamp01((n - under) * 9f + .45f + v * .35f));
+            c = Color.Lerp(c, cc, cloud * .85f); c.a = 1; return c;
+        });
+
         /// <summary>White radial falloff in alpha (blob shadow, glow).</summary>
         public static Texture2D SoftDisc => Make("disc", 64, 64, false, (x, y) =>
         {

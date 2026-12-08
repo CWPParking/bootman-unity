@@ -7,10 +7,12 @@ using B = Bootman.Game.BallparkView;
 namespace Bootman.Game
 {
     /// <summary>
-    /// Home Run Derby at Bootman Field. DerbyGame (domain, "derby-v1") owns every rule: the pitch clock, swing timing,
-    /// distances, outs, streaks and the buzzer. This class presents it in 3D: the pitch, the timing rings at the plate
-    /// and the swing all read the same pitch clock (DerbyGame.PitchProgress / PlateTime), and the batted ball flies the
-    /// distance and direction the domain decided. Runs on unscaled time while the host keeps the patrol paused.
+    /// Home Run Derby at Riverdale Field, seen through Bootman's eyes. DerbyGame (domain, "derby-v1") owns every rule:
+    /// the pitch clock, swing timing, the power slider, distances, outs, streaks and the buzzer. This class presents it
+    /// in first person: Bootman's arms and bat in front of the camera, the pitch coming in, the timing rings at the
+    /// contact point and the swing all read the same pitch clock (DerbyGame.PitchProgress / PlateTime), and the batted
+    /// ball flies the distance and direction the domain decided. Runs on unscaled time while the host keeps the patrol
+    /// paused.
     /// </summary>
     public class DerbyDirector : MonoBehaviour, IMiniGame
     {
@@ -20,9 +22,13 @@ namespace Bootman.Game
 
         bool _standalone, _exited;
         IMiniGameHost _host; IDisposable _pauseToken; MiniGameResult _lastResult; IRandom _rng;
-        DerbyGame _g; Camera _cam; B.Built _park; PersonView _batter, _pitcher; DerbyHud _hud;
-        Transform _ball; GameObject _shadow, _bat; readonly Transform[] _trail = new Transform[TrailDots];
+        DerbyGame _g; Camera _cam; B.Built _park; PersonView _pitcher; DerbyHud _hud;
+        Transform _ball; GameObject _shadow, _bat; Transform _sleeveL, _sleeveR, _foreL, _foreR, _handL, _handR, _watch, _watchFace; readonly Transform[] _trail = new Transform[TrailDots];
         UnityEngine.Rendering.AmbientMode _ambMode; Color _ambSky, _ambEq, _ambGround;
+        const int Bursts = 6, SparksPerBurst = 22;
+        readonly Transform[] _sparks = new Transform[Bursts * SparksPerBurst]; float _fireT = 99f; bool _celebrated;
+        /// <summary>Longest homer of this play session (across replays): beating it earns the NEW PERSONAL BEST ribbon.</summary>
+        public static int SessionLongest;
         int _seenAttempts; DerbyPhase _seenPhase; float _swingT = 99f, _clock, _follow, _lastAspect;
         Vector3 _camPos; Quaternion _camRot;
 
@@ -30,13 +36,18 @@ namespace Bootman.Game
         public DerbyGame Game => _g;
         public DerbyHud Hud => _hud;
         public Camera Camera => _cam;
-        public PersonView Batter => _batter;
         public MiniGameResult LastResult => _lastResult;
         public Vector3 BallLocal => _ball.localPosition;
         public bool BallVisible => _ball.gameObject.activeSelf;
-        public string BoardText => _park.BoardShot.text;
+        public string BoardText => _park.BoardShot.Text;
+        /// <summary>World positions of the bat's knob and barrel end (first-person rig).</summary>
+        public Vector3 BatKnob => _bat.transform.position;
+        public Vector3 BatTip => _bat.transform.TransformPoint(0, BatLen, 0);
+        public bool TestSetPower(float p) => _g.SetPower(p);
+        public bool FireworksActive => _fireT < FireworksSeconds;
+        public int SparksVisible { get { int n = 0; foreach (var t in _sparks) if (t.gameObject.activeSelf) n++; return n; } }
         public float BatLength { get { var r = _bat.GetComponentsInChildren<Renderer>(); var b = r[0].bounds; foreach (var x in r) b.Encapsulate(x.bounds); return b.size.magnitude; } }
-        public bool ContactRingReady => _g.Phase == DerbyPhase.Playing && _g.Wait <= 0 && Math.Abs(_g.Time - _g.PlateTime) <= DerbyGame.Info(_g.Mode).HomeRunWindow;
+        public bool ContactRingReady => _g.Phase == DerbyPhase.Playing && _g.Wait <= 0 && Math.Abs(_g.Time - _g.PlateTime) <= _g.Current.HomeRunWindow;
         public void TestStart() => StartRound();
         public bool TestSwing() => DoSwing();
         public void TestReplay() => Replay();
@@ -70,40 +81,40 @@ namespace Bootman.Game
         {
             _ambMode = RenderSettings.ambientMode; _ambSky = RenderSettings.ambientSkyColor; _ambEq = RenderSettings.ambientEquatorColor; _ambGround = RenderSettings.ambientGroundColor;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(.5f, .52f, .62f); RenderSettings.ambientEquatorColor = new Color(.5f, .42f, .36f); RenderSettings.ambientGroundColor = new Color(.2f, .24f, .2f);
+            RenderSettings.ambientSkyColor = new Color(.66f, .6f, .72f); RenderSettings.ambientEquatorColor = new Color(.62f, .5f, .44f); RenderSettings.ambientGroundColor = new Color(.3f, .29f, .24f);
 
             _park = B.Build(transform);
-            var sun = Shapes.Node("EveningSun", transform, Vector3.zero, new Vector3(38, -48, 0)).AddComponent<Light>();
-            sun.type = LightType.Directional; sun.color = new Color(1f, .86f, .7f); sun.intensity = 1.15f; sun.shadows = LightShadows.Soft; sun.shadowStrength = .65f;
+            var sun = Shapes.Node("EveningSun", transform, Vector3.zero, new Vector3(24, 112, 0)).AddComponent<Light>();
+            sun.type = LightType.Directional; sun.color = new Color(1f, .82f, .62f); sun.intensity = 1.2f; sun.shadows = LightShadows.Soft; sun.shadowStrength = .65f;
 
-            // Batter: the one rigged Bootman, in his uniform, beside the plate facing it. Pitcher: a townsperson on the mound.
-            _batter = PersonView.Build(transform, PersonView.Look.Bootman);
-            _batter.transform.localPosition = new Vector3(-.95f, 0, .05f);
-            _pitcher = PersonView.Build(transform, PersonView.Look.Driver, Mats.Hex("#eff0dc"), Mats.Hex("#d9d9cf"));
+            // Pitcher: a townsperson in greys on the mound.
+            _pitcher = PersonView.Build(transform, PersonView.Look.Driver, Mats.Hex("#d5d8dc"), Mats.Hex("#c9ccd0"));
             _pitcher.name = "Pitcher"; _pitcher.transform.localPosition = new Vector3(0, .23f, B.MoundZ); _pitcher.transform.localRotation = Quaternion.Euler(0, 180, 0);
-            var wood = BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#e8c58a"), new Vector2(1, 1), .5f);
-            _bat = Shapes.Node("Bat", _batter.HandR, Vector3.zero);
-            // The rig's hand bones carry the FBX import scale; cancel it so the bat is 0.9 m, not 90 m.
-            var hs = _batter.HandR.lossyScale;
-            _bat.transform.localScale = new Vector3(1 / Mathf.Max(1e-4f, Mathf.Abs(hs.x)), 1 / Mathf.Max(1e-4f, Mathf.Abs(hs.y)), 1 / Mathf.Max(1e-4f, Mathf.Abs(hs.z)));
-            Shapes.Cyl("Barrel", _bat.transform, new Vector3(0, -.52f, 0), .07f, .62f, wood);
-            Shapes.Cyl("Handle", _bat.transform, new Vector3(0, -.1f, 0), .04f, .3f, wood);
+            BuildFirstPerson();
 
             _ball = Shapes.Ball("Baseball", transform, Vector3.zero, Vector3.one * .074f, Mats.Get("#fff9e7", .5f)).transform;
             _shadow = BeerPongArt.FlatDecal("BallShadow", transform, Vector3.zero, Vector2.one * .3f, BeerPongArt.SoftDisc, new Color(0, .05f, .08f, .55f), 1);
             var dotMat = Mats.Get(Mats.Hex("#ffdb6c"), .2f, false, true);
             for (int i = 0; i < TrailDots; i++) _trail[i] = Shapes.Ball("TrailDot", transform, Vector3.zero, Vector3.one * .3f, dotMat).transform;
 
+            var gold = Mats.Get(new Color(1f, .82f, .35f), .2f, false, true); var teal = Mats.Get(new Color(.45f, 1f, .85f), .2f, false, true); var white = Mats.Get(new Color(1f, .97f, .9f), .2f, false, true);
+            for (int i = 0; i < _sparks.Length; i++)
+            {
+                int burst = i / SparksPerBurst;
+                _sparks[i] = Shapes.Ball("Spark", transform, Vector3.zero, Vector3.one, i % 7 == 0 ? white : burst % 3 == 1 ? teal : gold).transform;
+                BeerPongArt.NoShadows(_sparks[i].gameObject); _sparks[i].gameObject.SetActive(false);
+            }
+
             var camGo = new GameObject("DerbyCamera"); camGo.transform.SetParent(transform, false);
             _cam = camGo.AddComponent<Camera>();
-            _cam.nearClipPlane = .1f; _cam.farClipPlane = 1600; _cam.depth = 5;
-            _cam.clearFlags = CameraClearFlags.SolidColor; _cam.backgroundColor = new Color(.3f, .3f, .42f);
+            _cam.nearClipPlane = .06f; _cam.farClipPlane = 2400; _cam.depth = 5;
+            _cam.clearFlags = CameraClearFlags.SolidColor; _cam.backgroundColor = new Color(.62f, .56f, .72f);
             if (FindAnyObjectByType<AudioListener>() == null) camGo.AddComponent<AudioListener>();
             if (_standalone) camGo.tag = "MainCamera";
 
             _hud = DerbyHud.Create(transform);
             _hud.Swing += () => DoSwing();
-            _hud.ModeChosen += m => { if (_g.SetMode(m)) Sfx.Play("click"); };
+            _hud.PowerChanged += p => _g.SetPower(p);
             _hud.ToggleMute += () => { Sfx.Muted = !Sfx.Muted; _hud.SetMute(Sfx.Muted); Sfx.Play("click"); };
             _hud.Exit += DoExit;
             _hud.SetMute(Sfx.Muted);
@@ -117,31 +128,91 @@ namespace Bootman.Game
 
         // ---------------------------------------------------------------- camera
 
-        /// <summary>Behind and above the plate looking out to centre field (the web game's view): batter on the left,
-        /// pitcher in the middle, the whole fence and scoreboard above. Portrait uses a taller field of view.</summary>
+        /// <summary>Bootman's eye line from the left-hand batter's box side: pitcher and mound ahead, the plate low on
+        /// the right, the whole outfield wall and scoreboard above. Portrait uses a taller field of view.</summary>
         void PlaceCamera()
         {
             bool portrait = _cam.aspect < 1;
-            _cam.fieldOfView = portrait ? 62 : 44;
-            _camPos = portrait ? new Vector3(.35f, 3.4f, -7.4f) : new Vector3(.5f, 2.5f, -5.6f);
-            _camRot = Quaternion.LookRotation(new Vector3(0, portrait ? 3.2f : 2.6f, 30) - _camPos);
+            _cam.fieldOfView = portrait ? 78 : 58;
+            _camPos = Eye;
+            _camRot = Quaternion.LookRotation(new Vector3(.5f, portrait ? -.6f : -1.1f, 18) - _camPos);
             _cam.transform.localPosition = _camPos; _cam.transform.localRotation = _camRot;
+        }
+
+        // ---------------------------------------------------------------- first-person arms and bat
+
+        const float BatLen = .86f;
+        static readonly Vector3 Eye = new Vector3(-.7f, 1.55f, -2.3f);
+        static readonly Vector3 ShoulderL = new Vector3(-1.5f, 1.2f, -2.05f), ShoulderR = new Vector3(-.5f, .62f, -2.1f);
+        // Swing key frames: where the hands are and where the bat points (ready, contact over the plate, follow-through).
+        static readonly Vector3 GripReady = new Vector3(-.62f, 1.0f, -.78f), GripContact = new Vector3(-.5f, 1.0f, -.2f), GripThrough = new Vector3(-1.02f, 1.28f, -.8f);
+        static readonly Vector3 AimReady = new Vector3(.95f, .22f, -.25f), AimContact = new Vector3(1f, -.02f, .2f), AimThrough = new Vector3(-.72f, .42f, -.55f);
+
+        void BuildFirstPerson()
+        {
+            var navy = Mats.Get("#16233f", .15f); var skin = Mats.Get("#d9a47c", .3f); var black = Mats.Get("#17181a", .5f);
+            var wood = BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#d9a868"), new Vector2(1, 1), .45f);
+            Transform Part(string n, Material m, PrimitiveType t = PrimitiveType.Cylinder) => Shapes.Prim(t, n, transform, Vector3.zero, Vector3.one, m).transform;
+            _sleeveL = Part("SleeveL", navy); _sleeveR = Part("SleeveR", navy); _foreL = Part("ForearmL", skin); _foreR = Part("ForearmR", skin);
+            _handL = Part("HandL", skin, PrimitiveType.Sphere); _handR = Part("HandR", skin, PrimitiveType.Sphere);
+            _watch = Part("WatchBand", black); _watchFace = Part("WatchFace", Mats.Get("#2a2d31", .8f, true));
+            _bat = Shapes.Node("Bat", transform, Vector3.zero);
+            Shapes.Cyl("Knob", _bat.transform, new Vector3(0, .012f, 0), .058f, .024f, wood);
+            Shapes.Cyl("Handle", _bat.transform, new Vector3(0, .2f, 0), .032f, .38f, wood);
+            Shapes.Cyl("Taper", _bat.transform, new Vector3(0, .46f, 0), .046f, .16f, wood);
+            Shapes.Cyl("Barrel", _bat.transform, new Vector3(0, .69f, 0), .066f, .32f, wood);
+            Shapes.Ball("BarrelEnd", _bat.transform, new Vector3(0, .85f, 0), new Vector3(.066f, .03f, .066f), wood);
+        }
+
+        static void Segment(Transform t, Vector3 a, Vector3 b, float diameter)
+        {
+            var v = b - a; t.localPosition = (a + b) / 2; t.localRotation = Quaternion.FromToRotation(Vector3.up, v.normalized); t.localScale = new Vector3(diameter, v.magnitude / 2, diameter);
+        }
+
+        /// <summary>Hands and bat direction at a swing phase: 0 = ready, 1 = contact, 2 = follow-through.</summary>
+        public static void SwingPose(float phase, out Vector3 grip, out Vector3 aim)
+        {
+            phase = Mathf.Clamp(phase, 0, 2);
+            if (phase <= 1) { float k = phase * phase; grip = Vector3.Lerp(GripReady, GripContact, k); aim = Vector3.Slerp(AimReady.normalized, AimContact.normalized, k); }
+            else { float k = Mathf.SmoothStep(0, 1, phase - 1); grip = Vector3.Lerp(GripContact, GripThrough, k); aim = Vector3.Slerp(AimContact.normalized, AimThrough.normalized, k); }
+        }
+
+        void UpdateFirstPerson()
+        {
+            // Swing: to contact in 0.11 s, through in the next 0.2 s, hold, then back to ready. Loading as the pitch comes in.
+            float phase = _swingT < .11f ? _swingT / .11f : _swingT < .31f ? 1 + (_swingT - .11f) / .2f : _swingT < .7f ? 2 : Mathf.Lerp(2, 0, Mathf.Clamp01((_swingT - .7f) / .3f));
+            if (_swingT >= .7f) phase = Mathf.Min(phase, 2); // return path retraces the swing
+            float load = _g.Phase == DerbyPhase.Playing && _g.Wait <= 0 ? Mathf.Clamp01((float)_g.PitchProgress * 1.3f) : 0;
+            SwingPose(phase, out var grip, out var aim);
+            if (phase < .01f) { grip += new Vector3(-.05f, .03f, -.07f) * load + new Vector3(0, Mathf.Sin(_clock * 2.2f) * .008f, 0); aim = (aim + new Vector3(-.06f, 0, -.1f) * load).normalized; }
+            _bat.transform.localPosition = grip; _bat.transform.localRotation = Quaternion.FromToRotation(Vector3.up, aim);
+            Vector3 hl = grip + aim * .05f, hr = grip + aim * .145f;
+            _handL.localPosition = hl; _handR.localPosition = hr; _handL.localScale = _handR.localScale = new Vector3(.105f, .1f, .115f);
+            _handL.localRotation = _handR.localRotation = _bat.transform.localRotation;
+            Vector3 wl = hl + (ShoulderL - hl).normalized * .05f, wr = hr + (ShoulderR - hr).normalized * .05f;
+            Segment(_sleeveL, ShoulderL, Vector3.Lerp(ShoulderL, wl, .5f), .2f); Segment(_foreL, Vector3.Lerp(ShoulderL, wl, .46f), wl, .088f);
+            Segment(_sleeveR, ShoulderR, Vector3.Lerp(ShoulderR, wr, .5f), .2f); Segment(_foreR, Vector3.Lerp(ShoulderR, wr, .46f), wr, .088f);
+            // Black watch on the left wrist
+            var along = (wl - ShoulderL).normalized;
+            Segment(_watch, wl - along * .1f, wl - along * .055f, .104f);
+            var up = Vector3.Cross(along, Vector3.Cross(Vector3.up, along)).normalized;
+            Segment(_watchFace, wl - along * .0775f + up * .045f, wl - along * .0775f + up * .062f, .056f);
         }
 
         // ---------------------------------------------------------------- flow
 
         void NewGame()
         {
-            _g = new DerbyGame(_rng); _seenAttempts = 0; _seenPhase = _g.Phase; _swingT = 99f; _follow = 0;
-            _park.BoardShot.text = "CLEAR THE FENCE";
+            _g = new DerbyGame(_rng); _fireT = 99f; _celebrated = true; _seenAttempts = 0; _seenPhase = _g.Phase; _swingT = 99f; _follow = 0;
+            _park.BoardShot.Set("CLEAR THE FENCE");
         }
 
         void ShowReady()
         {
             var q = SideQuests.Get(GameId); int best = _host.BestScore(GameId), played = _host.TimesPlayed(GameId);
             _hud.SetPlayVisible(false);
-            _hud.ShowCard(q.Title.ToUpperInvariant(), q.Place.ToUpperInvariant() + " · " + q.Tag, q.Rule + " Swing when the ball reaches home plate. Contact is easier to time; Power goes farther.",
-                played > 0 ? $"Best: {best / DerbyGame.PointsPerHomer} home runs · Derbies played: {played}" : "First trip to the plate. Bootman Field is watching.",
+            _hud.ShowCard(q.Title.ToUpperInvariant(), q.Place.ToUpperInvariant() + " · " + q.Tag, q.Rule + " Swing when the ball reaches home plate. Slide POWER toward CONTROL for easier timing or toward MAX for longer hits.",
+                played > 0 ? $"Best: {best / DerbyGame.PointsPerHomer} home runs · Derbies played: {played}" : "First trip to the plate. Riverdale Field is watching.",
                 new SheetButton { Label = "PLAY BALL  ▶", Style = ButtonStyle.Gold, OnClick = StartRound },
                 new SheetButton { Label = _standalone ? "EXIT" : "BACK TO PATROL", Style = ButtonStyle.Secondary, OnClick = DoExit });
         }
@@ -160,7 +231,7 @@ namespace Bootman.Game
             bool newBest = _lastResult != null && _lastResult.NewBest && _g.Score > 0;
             int best = Mathf.Max(_host.BestScore(GameId), _g.Score), played = _host.TimesPlayed(GameId);
             _hud.SetPlayVisible(false);
-            _hud.ShowCard($"{_g.HomeRuns} HOME RUN{(_g.HomeRuns == 1 ? "" : "S")}", "HOME RUN DERBY · BOOTMAN FIELD",
+            _hud.ShowCard($"{_g.HomeRuns} HOME RUN{(_g.HomeRuns == 1 ? "" : "S")}", "HOME RUN DERBY · " + B.FieldName,
                 $"{_g.Result}  Longest HR: {_g.LongestText} · Best streak: {_g.BestStreak} · Pitches: {_g.Attempts}",
                 (newBest ? "NEW BEST!  " : "") + $"Best: {best / DerbyGame.PointsPerHomer} home runs · Derbies played: {played}",
                 new SheetButton { Label = "REPLAY", Style = ButtonStyle.Gold, OnClick = Replay },
@@ -204,8 +275,10 @@ namespace Bootman.Game
             if (s.Distance > 0)
             {
                 Sfx.Play("bat");
-                _park.BoardShot.text = s.Distance + " FT";
-                if (s.HomeRun) { Sfx.Play("cheer", .8f); _hud.ShowBanner("HOME RUN!", true, 1.6f, s.Distance + " ft" + (_g.Streak > 1 ? $"  ·  {_g.Streak} in a row" : "") + (s.Timing == DerbyTiming.Perfect ? "  ·  perfect timing" : "")); }
+                _park.BoardShot.Set(s.Distance + " FT");
+                // The call at contact; the HOME RUN! celebration follows as the ball clears the wall (see UpdateCelebration).
+                string ev = "EXIT VELOCITY " + DerbyGame.ExitVelocityMph(s.Distance) + " MPH";
+                if (s.HomeRun) { _celebrated = false; _hud.ShowBanner(s.Timing == DerbyTiming.Perfect ? "PERFECT!" : "GOING, GOING...", true, 1f, ev); }
                 else if (s.Foul) _hud.ShowBanner("FOUL BALL", false, 1.3f, s.Timing == DerbyTiming.Early ? "a little early" : "a little late");
                 else _hud.ShowBanner("SHORT OF THE FENCE", false, 1.3f, $"{s.Distance} ft of {s.Fence} ft");
             }
@@ -231,8 +304,44 @@ namespace Bootman.Game
                 if (_g.Phase == DerbyPhase.Done) { Sfx.Play(_g.HomeRuns > 0 ? "cheer" : "buzzer"); ShowDone(); }
                 _seenPhase = _g.Phase;
             }
-            UpdateBall(); UpdateRings(); UpdatePeople(dt); UpdateCamera(dt);
+            UpdateBall(); UpdateRings(); UpdatePeople(dt); UpdateFirstPerson(); UpdateCelebration(dt); UpdateCamera(dt);
             _hud.SetStats(_g);
+        }
+
+        const float FireworksSeconds = 2.4f;
+
+        /// <summary>Home-run celebration: once the ball is past the top of its arc the big HOME RUN! call goes up with
+        /// the distance (and NEW PERSONAL BEST! when it beats the session's longest), the crowd roars, the scoreboard
+        /// flashes and fireworks go off over the outfield.</summary>
+        void UpdateCelebration(float dt)
+        {
+            var s = _g.LastShot;
+            if (!_celebrated && s != null && s.HomeRun && (!Flying || FlightT >= .42f))
+            {
+                _celebrated = true; _fireT = 0;
+                bool best = s.Distance > SessionLongest; if (best) SessionLongest = s.Distance;
+                Sfx.Play("cheer", .9f);
+                _hud.ShowBanner("HOME RUN!", true, 1.9f, _g.Streak > 1 ? _g.Streak + " IN A ROW" : null, s.Distance + " FT", best ? "NEW PERSONAL BEST!" : null, true);
+            }
+            _fireT += dt;
+            bool on = _fireT < FireworksSeconds;
+            if (on && s != null && s.HomeRun) _park.BoardShot.Set((int)(_fireT / .32f) % 2 == 0 ? "HOME RUN!" : s.Distance + " FT");
+            else if (!on && _fireT - dt < FireworksSeconds && s != null && s.HomeRun) _park.BoardShot.Set(s.Distance + " FT");
+            for (int i = 0; i < _sparks.Length; i++)
+            {
+                int burst = i / SparksPerBurst, k = i % SparksPerBurst;
+                float t = (_fireT - burst * .22f) / 1.25f; bool show = on && t > 0 && t < 1;
+                _sparks[i].gameObject.SetActive(show);
+                if (!show) continue;
+                // Bursts spread across the sky above the outfield wall; sparks fly out on a sphere and sag as they fade.
+                float spray = -.62f + burst * .27f + (burst % 2) * .08f, height = 34 + (burst * 37 % 5) * 6;
+                var centre = B.OnField(spray, B.FenceFeet(spray)) + B.Dir(spray) * 55 + Vector3.up * height;
+                float a = k * 2.399963f, z = 1 - 2 * (k + .5f) / SparksPerBurst, r = Mathf.Sqrt(1 - z * z);
+                var dir = new Vector3(Mathf.Cos(a) * r, z, Mathf.Sin(a) * r);
+                float reach = (11 + (burst % 3) * 3.5f) * (1 - (1 - t) * (1 - t));
+                _sparks[i].localPosition = centre + dir * reach + Vector3.down * (t * t * 5);
+                _sparks[i].localScale = Vector3.one * Mathf.Lerp(1.25f, .2f, t * t);
+            }
         }
 
         public bool Flying => _g.Wait > 0 && _g.LastShot != null && _g.LastShot.Distance > 0;
@@ -272,7 +381,7 @@ namespace Bootman.Game
             else
             {
                 for (int i = 0; i < TrailDots; i++) _trail[i].gameObject.SetActive(false);
-                if (_g.Phase == DerbyPhase.Playing && _g.Wait <= 0) { pos = PitchPoint(_g.Pitch, (float)Math.Min(1.18, _g.PitchProgress)); size = .1f; }
+                if (_g.Phase == DerbyPhase.Playing && _g.Wait <= 0) { pos = PitchPoint(_g.Pitch, (float)Math.Min(1.18, _g.PitchProgress)); size = .11f; }
                 else { pos = PitchPoint(_g.Pitch ?? _g.PitchDeck[0], 0); show = _g.Phase != DerbyPhase.Playing; } // swing and a miss: ball is in the mitt
             }
             _ball.gameObject.SetActive(show); _ball.localPosition = pos; _ball.localScale = Vector3.one * size;
@@ -287,31 +396,19 @@ namespace Bootman.Game
             bool live = _g.Phase == DerbyPhase.Playing && _g.Wait <= 0;
             _park.ContactRing.SetActive(_g.Phase == DerbyPhase.Playing);
             BeerPongArt.SetTint(_park.ContactRing, ContactRingReady ? new Color(.7f, 1f, .68f, 1f) : new Color(1f, .88f, .55f, .5f));
-            _park.ContactRing.transform.localScale = Vector3.one * (ContactRingReady ? 1.7f : 1.5f);
+            _park.ContactRing.transform.localScale = Vector3.one * (ContactRingReady ? .54f : .46f);
             float p = (float)_g.PitchProgress;
             bool approach = live && p > 0 && p < 1;
             _park.ApproachRing.SetActive(approach);
             if (approach)
             {
-                _park.ApproachRing.transform.localScale = Vector3.one * (1.5f + (1 - p) * 4.5f);
+                _park.ApproachRing.transform.localScale = Vector3.one * (.46f + (1 - p) * 1.5f);
                 BeerPongArt.SetTint(_park.ApproachRing, new Color(1, 1, 1, .15f + p * .55f));
             }
         }
 
         void UpdatePeople(float dt)
         {
-            // Batter: stance facing the plate; the swing turns the whole body through the zone with the arms extended.
-            float sw = _swingT < .13f ? _swingT / .13f : _swingT < .55f ? 1f : Mathf.Clamp01(1 - (_swingT - .55f) / .35f);
-            float load = _g.Phase == DerbyPhase.Playing && _g.Wait <= 0 ? Mathf.Clamp01((float)_g.PitchProgress * 1.4f) * (1 - sw) : 0;
-            float yaw = 90 + 28 * load + Mathf.Lerp(0, -135, sw);
-            _batter.transform.localRotation = Quaternion.Euler(0, yaw, 0);
-            if (_batter.UsesRiggedModel)
-            {
-                float ua = Mathf.Lerp(-52, -84, sw), fa = Mathf.Lerp(-105, -6, sw);
-                _batter.Rig.ApplyFull(.07f + load * .03f, 6 + sw * 10, -10, 12, 8, 10, ua + 6, ua, 4, 4, fa + 10, fa, 0);
-            }
-            else _batter.Pose(0, 0, .35f + sw * .65f, 0, 0, dt);
-
             // Pitcher: wind up during the delay, release as the pitch leaves, recover.
             float pw = 0, pr = 0;
             if (_g.Phase == DerbyPhase.Playing && _g.Wait <= 0)
@@ -327,7 +424,7 @@ namespace Bootman.Game
         {
             // Follow a batted ball: ease the view toward it, then settle back for the next pitch.
             _follow = Mathf.MoveTowards(_follow, Flying ? 1 : 0, dt / (Flying ? .35f : .5f));
-            float k = Mathf.SmoothStep(0, 1, _follow) * .8f;
+            float k = Mathf.SmoothStep(0, 1, _follow) * .42f; // a glance up after the ball; the arms and bat stay in view
             var look = Quaternion.LookRotation(_ball.localPosition - _camPos);
             _cam.transform.localRotation = Quaternion.Slerp(_camRot, look, Flying ? k : k * .5f);
             _cam.transform.localPosition = _camPos;

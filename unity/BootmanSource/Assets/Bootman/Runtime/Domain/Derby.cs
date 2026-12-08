@@ -40,6 +40,26 @@ namespace Bootman.Domain
         public static readonly DerbyModeInfo Power = new DerbyModeInfo { Label = "Power", Window = .19, HomeRunWindow = .075, PerfectWindow = .025, Distance = 480 };
         public static DerbyModeInfo Info(DerbyMode m) => m == DerbyMode.Contact ? Contact : Power;
 
+        /// <summary>The swing for a power setting from 0 (CONTROL, exactly the Contact style) to 1 (MAX, exactly the
+        /// Power style). In between, every timing window and the perfect distance blend linearly, so more power always
+        /// means a tighter window and a longer ball. The two ends are the approved derby-v1 styles, unchanged.</summary>
+        public static DerbyModeInfo Info(double power)
+        {
+            double p = double.IsNaN(power) ? 1 : Clamp(power, 0, 1);
+            if (p <= 0) return Contact; if (p >= 1) return Power;
+            return new DerbyModeInfo
+            {
+                Label = JsRound(p * 100) + "% power",
+                Window = Contact.Window + (Power.Window - Contact.Window) * p,
+                HomeRunWindow = Contact.HomeRunWindow + (Power.HomeRunWindow - Contact.HomeRunWindow) * p,
+                PerfectWindow = Contact.PerfectWindow + (Power.PerfectWindow - Contact.PerfectWindow) * p,
+                Distance = JsRound(Contact.Distance + (Power.Distance - Contact.Distance) * p),
+            };
+        }
+
+        /// <summary>Exit velocity shown with a hit (presentation only): 480 ft reads as 104 mph.</summary>
+        public static int ExitVelocityMph(int distanceFeet) => distanceFeet <= 0 ? 0 : JsRound(distanceFeet * 13.0 / 60.0);
+
         static readonly DerbyPitch[] Pitches =
         {
             new DerbyPitch { Kind = "Fastball", Mph = 94, Duration = 1.38, Break = 0 },
@@ -53,6 +73,9 @@ namespace Bootman.Domain
         public string Message = "";
         public DerbyFeedback Feedback;
         public DerbyMode Mode = DerbyMode.Power;
+        /// <summary>Power slider, 0 (control) to 1 (max). Mode is the nearer end.</summary>
+        public double PowerLevel { get; private set; } = 1;
+        public DerbyModeInfo Current => Info(PowerLevel);
         public readonly List<DerbyPitch> PitchDeck = new List<DerbyPitch>();
         public DerbyPitch Pitch;
         public DerbyShot LastShot;
@@ -116,13 +139,22 @@ namespace Bootman.Domain
         public bool SetMode(DerbyMode mode)
         {
             if (Phase == DerbyPhase.Done || Mode == mode) return false;
-            Mode = mode; RenderKey++; return true;
+            Mode = mode; PowerLevel = mode == DerbyMode.Power ? 1 : 0; RenderKey++; return true;
+        }
+
+        /// <summary>Sets the power slider (0..1). Allowed at any time before the derby ends, like SetMode.</summary>
+        public bool SetPower(double power)
+        {
+            if (Phase == DerbyPhase.Done || double.IsNaN(power)) return false;
+            double p = Clamp(power, 0, 1);
+            if (p == PowerLevel) return false;
+            PowerLevel = p; Mode = p >= .5 ? DerbyMode.Power : DerbyMode.Contact; RenderKey++; return true;
         }
 
         public bool Swing()
         {
             if (!CanSwing) return false;
-            var mode = Info(Mode); double error = Time - PlateTime, gap = Math.Abs(error);
+            var mode = Current; double error = Time - PlateTime, gap = Math.Abs(error);
             if (gap > mode.Window)
             {
                 FinishSwing(new DerbyShot { Timing = error < 0 ? DerbyTiming.Early : DerbyTiming.Late },
@@ -142,7 +174,7 @@ namespace Bootman.Domain
             var shot = new DerbyShot { Distance = distance, Fence = fence, HomeRun = homeRun, Foul = foul, Spray = spray, Timing = timing };
             string message = homeRun ? $"HOME RUN! {distance} ft" + (Streak > 0 ? $" · {Streak + 1} in a row" : "")
                 : foul ? $"{(error < 0 ? "Early" : "Late")} contact · Foul ball. {OutCount + 1}/{Outs} outs."
-                : $"{distance} ft · Short of the {fence} ft fence. " + (timing == DerbyTiming.Perfect ? "Try Power for more distance." : $"Swing {(error < 0 ? "a little later" : "a little earlier")}.");
+                : $"{distance} ft · Short of the {fence} ft fence. " + (timing == DerbyTiming.Perfect ? (PowerLevel > 0 && PowerLevel < 1 ? "Add power for more distance." : "Try Power for more distance.") : $"Swing {(error < 0 ? "a little later" : "a little earlier")}.");
             FinishSwing(shot, message); return true;
         }
 

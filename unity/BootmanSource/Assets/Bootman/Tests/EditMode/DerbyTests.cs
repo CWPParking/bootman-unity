@@ -128,5 +128,33 @@ namespace Bootman.Tests
             Assert.AreEqual(DerbyGame.RulesId, records.Get("baseball").Rules);
             Assert.AreEqual(0, records.Get("pong").Played, "other games untouched");
         }
+
+        [Test]
+        public void PowerSliderEndsAreTheApprovedStylesAndTheMiddleTradesControlForDistance()
+        {
+            Assert.AreSame(DerbyGame.Contact, DerbyGame.Info(0.0)); Assert.AreSame(DerbyGame.Power, DerbyGame.Info(1.0));
+            Assert.AreSame(DerbyGame.Power, DerbyGame.Info(7.0)); Assert.AreSame(DerbyGame.Contact, DerbyGame.Info(-1.0));
+            DerbyModeInfo prev = DerbyGame.Info(0.0);
+            for (int i = 1; i <= 10; i++)
+            {
+                var m = DerbyGame.Info(i / 10.0);
+                Assert.Greater(m.Distance, prev.Distance, "more power, longer perfect ball");
+                Assert.Less(m.Window, prev.Window); Assert.Less(m.HomeRunWindow, prev.HomeRunWindow); Assert.Less(m.PerfectWindow, prev.PerfectWindow);
+                prev = m;
+            }
+            var half = DerbyGame.Info(.5);
+            Assert.AreEqual(450, half.Distance); Assert.AreEqual(.09, half.HomeRunWindow, 1e-9);
+
+            var g = new DerbyGame(); g.Start();
+            Assert.AreEqual(1, g.PowerLevel); Assert.AreEqual(DerbyMode.Power, g.Mode);
+            Assert.IsTrue(g.SetPower(.82)); Assert.IsFalse(g.SetPower(.82)); Assert.AreEqual(DerbyMode.Power, g.Mode);
+            g.Time = g.PlateTime; Assert.IsTrue(g.Swing());
+            Assert.AreEqual(469, g.LastShot.Distance); Assert.IsTrue(g.LastShot.HomeRun); Assert.AreEqual(DerbyTiming.Perfect, g.LastShot.Timing);
+            Assert.IsTrue(g.SetPower(.2)); Assert.AreEqual(DerbyMode.Contact, g.Mode);
+            Assert.IsTrue(g.SetMode(DerbyMode.Power)); Assert.AreEqual(1, g.PowerLevel);
+            Assert.IsTrue(g.SetMode(DerbyMode.Contact)); Assert.AreEqual(0, g.PowerLevel);
+            Assert.IsFalse(g.SetPower(double.NaN));
+            Assert.AreEqual(104, DerbyGame.ExitVelocityMph(480)); Assert.AreEqual(91, DerbyGame.ExitVelocityMph(420)); Assert.AreEqual(0, DerbyGame.ExitVelocityMph(0));
+        }
     }
 }

@@ -48,7 +48,7 @@ namespace Bootman.Tests
             var tmp = Path.Combine(Application.temporaryCachePath, "derby-smoke-records");
             if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
             TimeScalePauseService.Instance.ResetAll(); Time.timeScale = 1;
-            var host = new BeerPongLocalHost(null, false, tmp);
+            var host = new BeerPongLocalHost(null, false, tmp); DerbyDirector.SessionLongest = 0;
             var d = DerbyDirector.Open(null, new Vector3(-800, 0, 0), host, false, new Fixed());
             yield return Frames(3);
             try
@@ -56,7 +56,7 @@ namespace Bootman.Tests
                 Assert.AreEqual("baseball", d.Id);
                 Assert.AreEqual(0f, Time.timeScale, "the derby holds the patrol paused through the host");
                 Assert.IsTrue(d.Hud.OverlayVisible, "ready card");
-                Assert.IsTrue(d.Batter.UsesRiggedModel, "the same rigged Bootman bats");
+                Assert.Greater(d.BatTip.x, d.BatKnob.x + .5f, "ready stance: bat held out across the view, as in the reference");
                 Assert.That(d.BatLength, Is.InRange(.6f, 1.4f), "the bat is bat-sized whatever the rig's bone scale");
                 Shot(d, "01-ready");
 
@@ -80,14 +80,27 @@ namespace Bootman.Tests
                 Assert.IsTrue(d.TestSwing()); Assert.IsFalse(d.TestSwing(), "no second swing while the ball is in flight");
                 Assert.IsTrue(g.LastShot.HomeRun); Assert.AreEqual(480, g.LastShot.Distance); Assert.AreEqual(100, g.Score);
                 yield return Frames(2);
-                Assert.AreEqual("HOME RUN!", d.Hud.BannerText); Assert.AreEqual("480 FT", d.BoardText);
+                Assert.AreEqual("PERFECT!", d.Hud.BannerText); Assert.AreEqual("480 FT", d.BoardText);
+                // at contact the bat is level over the plate, barrel on the ball's side of the hands
+                DerbyDirector.SwingPose(1, out var grip, out var aim);
+                var sweet = grip + aim * .62f;
+                Assert.Less(Mathf.Abs(aim.y), .2f, "bat level at contact"); Assert.Less((sweet - B.ContactPoint).magnitude, .3f, "the barrel meets the ball at the contact point");
+                Shot(d, "03a-contact");
                 yield return WaitFor(() => g.Wait < g.ShotDuration * .5, 3, "mid flight");
                 Assert.Greater(d.BallLocal.y, 15f, "a 480 ft homer is high in the air at mid flight");
+                Assert.AreEqual("HOME RUN!", d.Hud.BannerText, "celebration call once the ball is on its way out");
+                Assert.AreEqual("480 FT", d.Hud.BannerDistance); Assert.AreEqual("NEW PERSONAL BEST!", d.Hud.BannerRibbon);
+                yield return WaitFor(() => d.SparksVisible > 20, 2, "fireworks");
+                Assert.IsTrue(d.FireworksActive);
                 Shot(d, "03-homer-flight");
                 yield return WaitFor(() => g.Wait < .12, 3, "end of flight");
                 Assert.Greater(d.BallLocal.magnitude, B.FenceFeet(0) * B.Ft, "the homer comes down beyond the fence");
                 yield return WaitFor(() => g.Wait <= 0 && g.Attempts == 1 && g.Turn > 0 && g.CanSwing, 3, "next pitch");
-                Assert.AreEqual("1", ui.Q<Label>("derby-homers").text); Assert.AreEqual("480 ft", ui.Q<Label>("derby-longest").text);
+                Assert.AreEqual("1", ui.Q<Label>("derby-homers").text); Assert.AreEqual("480 FT", ui.Q<Label>("derby-longest").text);
+                Assert.AreEqual("100%", ui.Q<Label>("derby-power-pct").text);
+                Assert.IsTrue(d.TestSetPower(.82f)); yield return Frames(2);
+                Assert.AreEqual("82%", ui.Q<Label>("derby-power-pct").text); Assert.AreEqual(.82f, d.Hud.PowerShown, .001f);
+                Assert.IsTrue(d.TestSetPower(1f));
 
                 // Far too early: swing and a miss, one out, ball hidden (in the mitt).
                 Assert.IsTrue(d.TestSwing());
