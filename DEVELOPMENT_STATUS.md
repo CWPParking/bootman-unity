@@ -22,6 +22,9 @@ Nothing has been run inside the Unity Editor yet (see Blocked).
 - `unity/CompileCheck`: Bootman.Domain + Bootman.Game compile with 0 errors/0 warnings against UnityEngine 2021.3 reference assemblies. Unity 6 compile is NOT yet verified.
 - `firebase-starter/functions`: `npm run test:emulators` → 17/17 passed (owner-only reads, all client writes denied, CAS saves/conflicts/replays, malformed saves, idempotent/concurrent spins, single grant claim, nickname rules, opt-in board, rate limit + demo exclusion, hosting 404 for missing wasm/data/js, wasm MIME). Functions emulator loads all 7 functions.
 
+## Character model
+- Chris's rigged Bootman (Blender first pass, 52 deform bones, 1.85 m) is in `Resources/Characters/Bootman_Rigged.fbx`, imported as Humanoid by `BootmanModelImport`. `RiggedBootman` drives gameplay poses (walk, kneel, reach, carry, pickup) procedurally on the humanoid bones; the primitive figure is only a fallback. Unity import is not yet verified (pending license). Authored walk/kneel/install clips are still needed.
+
 ## Placeholder (not final)
 - All 3D art is primitive geometry. Bootman's face/body are a stand-in for the final rigged model. See ASSET_REQUESTS.md.
 - No sound yet. Crash events (every 20th customer) are not ported; those customers behave as ordinary customers for now.

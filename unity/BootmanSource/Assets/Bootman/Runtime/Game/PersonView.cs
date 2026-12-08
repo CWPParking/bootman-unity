@@ -15,6 +15,9 @@ namespace Bootman.Game
         public Transform HandL { get; private set; }
         public Transform HandR { get; private set; }
         float _walkPhase;
+        RiggedBootman _rig;
+        public bool UsesRiggedModel => _rig != null;
+        public RiggedBootman Rig => _rig;
 
         // Canonical uniform palette (reference: references/bootman-canonical-character.png)
         static readonly string Navy = "#1d2a4d", Khaki = "#b79d73", KhakiDark = "#9f855d", Skin = "#d79a72", Boot = "#5a3b22", Belt = "#141414", Emblem = "#36b3a0", EmblemRing = "#2a6fb5";
@@ -25,7 +28,17 @@ namespace Bootman.Game
             go.transform.SetParent(parent, false);
             var p = go.AddComponent<PersonView>();
             p.Construct(look, shirt ?? Mats.Hex("#7a4b8c"), pants ?? Mats.Hex("#33415c"));
-            if (look == Look.Bootman) p.AssertAnatomy();
+            if (look == Look.Bootman)
+            {
+                p.AssertAnatomy();
+                // Prefer Chris's rigged Bootman model (Resources/Characters/Bootman_Rigged.fbx); keep primitives as fallback.
+                p._rig = RiggedBootman.TryAttach(go.transform);
+                if (p._rig != null)
+                {
+                    foreach (Transform child in go.transform) if (child != p._rig.transform) child.gameObject.SetActive(false);
+                    p.HandL = p._rig.HandL; p.HandR = p._rig.HandR;
+                }
+            }
             return p;
         }
 
@@ -137,6 +150,14 @@ namespace Bootman.Game
             // Arms: swing while walking, hold boots at the sides while carrying, reach forward to the tyre when working
             float swing = s * 28f * gait * (1 - carry);
             float armX = -reach * 70f - pickup * 60f - carry * 15f;
+            if (_rig != null)
+            {
+                _rig.Apply(hipDrop - Mathf.Abs(s) * .03f * gait, pickup * 35f + kneel * 8f,
+                    -s * 32f * gait - kneel * 85f, Mathf.Max(0, s) * 40f * gait + kneel * 85f,
+                    s * 32f * gait + kneel * 5f, Mathf.Max(0, -s) * 40f * gait + kneel * 95f,
+                    swing + armX, -swing + armX, carry * 8f, -reach * 25f - carry * 25f, kneel * 15f);
+                return;
+            }
             _armL.localEulerAngles = new Vector3(swing + armX, 0, carry * -8f);
             _armR.localEulerAngles = new Vector3(-swing + armX, 0, carry * 8f);
             _foreL.localEulerAngles = new Vector3(-reach * 25f - carry * 25f, 0, 0);

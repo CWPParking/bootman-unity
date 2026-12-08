@@ -1,0 +1,110 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Bootman.Game
+{
+    /// <summary>
+    /// Chris's rigged Bootman (Blender first-pass rig, 52 deform bones, 1.85 m) imported as a Humanoid.
+    /// Until authored walk/kneel/install clips exist, the gameplay poses are applied procedurally to the humanoid
+    /// bones: every frame each bone returns to its bind rotation, then rotations are added about the character's own
+    /// axes (parent to child), so the result does not depend on the exporter's bone axes.
+    /// </summary>
+    public class RiggedBootman : MonoBehaviour
+    {
+        public const string ResourcePath = "Characters/Bootman_Rigged";
+        public Animator Animator { get; private set; }
+        public Transform HandL { get; private set; }
+        public Transform HandR { get; private set; }
+        public float Height { get; private set; }
+
+        Transform _hips, _spine, _head, _ulL, _llL, _ulR, _llR, _uaL, _uaR, _faL, _faR;
+        Vector3 _hipsBindLocal;
+        readonly Dictionary<Transform, Quaternion> _bind = new Dictionary<Transform, Quaternion>();
+
+        public static RiggedBootman TryAttach(Transform parent)
+        {
+            var prefab = Resources.Load<GameObject>(ResourcePath);
+            if (prefab == null) { Debug.LogWarning("[Bootman] Rigged model not found at Resources/" + ResourcePath + "; using placeholder."); return null; }
+            var go = Instantiate(prefab, parent, false);
+            go.name = "BootmanModel";
+            var rig = go.AddComponent<RiggedBootman>();
+            if (!rig.Init()) { Destroy(go); return null; }
+            return rig;
+        }
+
+        bool Init()
+        {
+            Animator = GetComponentInChildren<Animator>();
+            if (Animator == null || Animator.avatar == null || !Animator.isHuman)
+            { Debug.LogError("[Bootman] Rigged model imported without a Humanoid avatar; check the FBX import settings."); return false; }
+            Animator.runtimeAnimatorController = null; // poses are driven in LateUpdate until clips are authored
+            Animator.applyRootMotion = false;
+            Transform B(HumanBodyBones b) => Animator.GetBoneTransform(b);
+            _hips = B(HumanBodyBones.Hips); _spine = B(HumanBodyBones.Spine) ?? _hips; _head = B(HumanBodyBones.Head);
+            _ulL = B(HumanBodyBones.LeftUpperLeg); _llL = B(HumanBodyBones.LeftLowerLeg); _ulR = B(HumanBodyBones.RightUpperLeg); _llR = B(HumanBodyBones.RightLowerLeg);
+            _uaL = B(HumanBodyBones.LeftUpperArm); _uaR = B(HumanBodyBones.RightUpperArm); _faL = B(HumanBodyBones.LeftLowerArm); _faR = B(HumanBodyBones.RightLowerArm);
+            var handL = B(HumanBodyBones.LeftHand); var handR = B(HumanBodyBones.RightHand);
+            foreach (var t in new[] { _hips, _spine, _head, _ulL, _llL, _ulR, _llR, _uaL, _uaR, _faL, _faR, handL, handR })
+                if (t == null) { Debug.LogError("[Bootman] Humanoid avatar is missing a required bone."); return false; }
+
+            // Face +Z: toes must be ahead of the ankles in the character's space.
+            var foot = B(HumanBodyBones.LeftFoot); var toes = B(HumanBodyBones.LeftToes);
+            if (toes != null)
+            {
+                var d = transform.parent.InverseTransformDirection(toes.position - foot.position); d.y = 0;
+                if (d.sqrMagnitude > 1e-6f) transform.localRotation = Quaternion.FromToRotation(d.normalized, Vector3.forward) * transform.localRotation;
+            }
+            // Stand on the ground and measure height from the skinned bounds.
+            var renderers = GetComponentsInChildren<Renderer>();
+            if (renderers.Length > 0)
+            {
+                var b = renderers[0].bounds; foreach (var r in renderers) b.Encapsulate(r.bounds);
+                Height = b.size.y;
+                transform.position += Vector3.up * (transform.parent.position.y - b.min.y);
+                foreach (var r in renderers) if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = true;
+            }
+            foreach (var t in GetComponentsInChildren<Transform>()) _bind[t] = t.localRotation;
+            _hipsBindLocal = _hips.localPosition;
+
+            // Hand anchors aligned to the character (not the bone axes) so held props use one convention.
+            HandL = MakeAnchor("HandL", handL); HandR = MakeAnchor("HandR", handR);
+            return true;
+        }
+
+        Transform MakeAnchor(string name, Transform bone)
+        {
+            var a = new GameObject(name).transform;
+            a.SetParent(bone, false); a.position = bone.position; a.rotation = transform.parent.rotation;
+            return a;
+        }
+
+        public int CountHumanoidArms()
+        {
+            int n = 0; foreach (var b in new[] { HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm }) if (Animator.GetBoneTransform(b) != null) n++;
+            return n;
+        }
+
+        float _hipDrop, _torso, _ulLx, _llLx, _ulRx, _llRx, _uaLx, _uaRx, _uaOut, _faX, _headX;
+
+        /// <summary>Angles in degrees about the character's right axis (negative = forward), as PersonView computes them.</summary>
+        public void Apply(float hipDrop, float torso, float ulL, float llL, float ulR, float llR, float uaL, float uaR, float armOut, float forearm, float head)
+        { _hipDrop = hipDrop; _torso = torso; _ulLx = ulL; _llLx = llL; _ulRx = ulR; _llRx = llR; _uaLx = uaL; _uaRx = uaR; _uaOut = armOut; _faX = forearm; _headX = head; }
+
+        void LateUpdate()
+        {
+            if (_hips == null) return;
+            foreach (var kv in _bind) kv.Key.localRotation = kv.Value;
+            _hips.localPosition = _hipsBindLocal;
+            var root = transform.parent; var right = root.right; var fwd = root.forward;
+            _hips.position -= root.up * _hipDrop;
+            void Rot(Transform t, float deg, Vector3 axis) { if (Mathf.Abs(deg) > .01f) t.rotation = Quaternion.AngleAxis(deg, axis) * t.rotation; }
+            Rot(_spine, _torso, right);
+            Rot(_head, _headX, right);
+            Rot(_ulL, _ulLx, right); Rot(_llL, _llLx, right);
+            Rot(_ulR, _ulRx, right); Rot(_llR, _llRx, right);
+            Rot(_uaL, _uaLx, right); Rot(_uaL, _uaOut, -fwd);
+            Rot(_uaR, _uaRx, right); Rot(_uaR, _uaOut, fwd);
+            Rot(_faL, _faX, right); Rot(_faR, _faX, right);
+        }
+    }
+}

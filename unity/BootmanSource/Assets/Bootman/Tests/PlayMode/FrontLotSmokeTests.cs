@@ -47,6 +47,12 @@ namespace Bootman.Tests
             d.TestUseStore(store);
             yield return new WaitForSeconds(1f);
             Assert.IsTrue(d.OnLanding, "landing screen appears before gameplay");
+            var bootman = Object.FindObjectsByType<PersonView>(FindObjectsSortMode.None).First(p => p.name == "Bootman");
+            Assert.IsTrue(bootman.UsesRiggedModel, "Chris's rigged Bootman model is used (not the placeholder)");
+            Assert.IsTrue(bootman.Rig.Animator.isHuman, "imported as a Humanoid avatar");
+            Assert.AreEqual(2, bootman.Rig.CountHumanoidArms());
+            Assert.AreEqual(1.85f, bootman.Rig.Height, .12f, "model height about 1.85 m");
+            Debug.Log($"[Bootman] Rigged model height {bootman.Rig.Height:0.000} m");
             yield return Shot("01-landing");
 
             d.TestBegin(true);
