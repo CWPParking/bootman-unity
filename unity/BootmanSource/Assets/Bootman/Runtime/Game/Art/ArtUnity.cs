@@ -82,7 +82,7 @@ namespace Bootman.Game.Art
             EnsureEnvironment();
             switch (part)
             {
-                case CarModel.Glass: m = Make(Lit, part, new Color(.17f, .23f, .29f), .96f, .7f); break;   // blue-grey, mirrors the sky so it reads apart from dark paint
+                case CarModel.Glass: m = Make(Lit, part, new Color(.34f, .43f, .52f), .9f, .2f); break;   // light blue-grey tint so it reads apart from dark paint
                 case CarModel.Tyre: m = Make(Lit, part, new Color(.06f, .06f, .065f), .2f, 0); break;
                 case CarModel.Alloy: m = Make(Lit, part, new Color(.78f, .79f, .81f), .78f, 1); break;
                 case CarModel.WheelDark: m = Make(Lit, part, new Color(.09f, .09f, .1f), .4f, .3f); break;
