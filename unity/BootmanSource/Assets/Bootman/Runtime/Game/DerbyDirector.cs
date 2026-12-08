@@ -45,6 +45,7 @@ namespace Bootman.Game
         /// <summary>World positions of the bat's knob and barrel end (first-person rig).</summary>
         public Vector3 BatKnob => _bat.transform.position;
         public Vector3 BatTip => _bat.transform.TransformPoint(0, BatLen, 0);
+        public const float MaxBatLength = BatLen * RigScale + .1f;
         public bool TestSetPower(float p) => _g.SetPower(p);
         /// <summary>Where the bat meets the ball on the barrel (world). The golden trail starts here.</summary>
         public Vector3 SweetSpot => _bat.transform.TransformPoint(0, SweetAlong, 0);
@@ -148,17 +149,20 @@ namespace Bootman.Game
         void PlaceCamera()
         {
             bool portrait = _cam.aspect < 1;
-            _cam.fieldOfView = portrait ? 84 : 66;
+            _cam.fieldOfView = portrait ? 72 : 46;
             _camPos = Eye;
-            _camRot = Quaternion.LookRotation(new Vector3(.55f, portrait ? -1.6f : -2.1f, 18) - _camPos);
+            _camRot = Quaternion.LookRotation(new Vector3(.5f, portrait ? -1.4f : -2.0f, 18) - _camPos);
             _cam.transform.localPosition = _camPos; _cam.transform.localRotation = _camRot;
         }
 
         // ---------------------------------------------------------------- first-person arms and bat
 
         const float BatLen = .86f, SweetAlong = .62f;
+        /// <summary>The arms and bat are drawn larger than life (scaled about the sweet spot, which stays on the ball's
+        /// path) so they fill the view the way they do in the reference art.</summary>
+        const float RigScale = 1.5f;
         readonly Transform[] _knuckles = new Transform[8];
-        static readonly Vector3 Eye = new Vector3(-.74f, 1.5f, -1.55f);
+        static readonly Vector3 Eye = new Vector3(-.74f, 1.5f, -2.2f);
         static readonly Vector3 ShoulderL = Eye + new Vector3(-.62f, -.36f, .2f), ShoulderR = Eye + new Vector3(.2f, -.74f, .1f);
         // Swing key frames: where the hands are and where the bat points (ready, contact over the plate, follow-through).
         static readonly Vector3 GripReady = new Vector3(-.66f, 1.02f, -.62f), GripContact = new Vector3(-.5f, 1.0f, -.2f), GripThrough = new Vector3(-1.02f, 1.28f, -.8f);
@@ -204,26 +208,29 @@ namespace Bootman.Game
             float load = _g.Phase == DerbyPhase.Playing && _g.Wait <= 0 ? Mathf.Clamp01((float)_g.PitchProgress * 1.3f) : 0;
             SwingPose(phase, out var grip, out var aim);
             if (phase < .01f) { grip += new Vector3(-.05f, .03f, -.07f) * load + new Vector3(0, Mathf.Sin(_clock * 2.2f) * .008f, 0); aim = (aim + new Vector3(-.06f, 0, -.1f) * load).normalized; }
-            _bat.transform.localPosition = grip; _bat.transform.localRotation = Quaternion.FromToRotation(Vector3.up, aim);
-            Vector3 hl = grip + aim * .05f, hr = grip + aim * .145f;
-            _handL.localPosition = hl; _handR.localPosition = hr; _handL.localScale = _handR.localScale = new Vector3(.12f, .1f, .125f);
-            // Fingers: four knuckles per fist wrapped over the handle on the side the player sees
-            var toEye = (Eye - grip); toEye -= aim * Vector3.Dot(toEye, aim); toEye = toEye.normalized;
+            const float K = RigScale;
+            var knob = grip + aim * SweetAlong * (1 - K); // scale about the sweet spot
+            _bat.transform.localPosition = knob; _bat.transform.localRotation = Quaternion.FromToRotation(Vector3.up, aim); _bat.transform.localScale = Vector3.one * K;
+            Vector3 hl = knob + aim * .05f * K, hr = knob + aim * .145f * K;
+            _handL.localPosition = hl; _handR.localPosition = hr; _handL.localScale = _handR.localScale = new Vector3(.115f, .095f, .12f) * K;
+            _handL.localRotation = _handR.localRotation = _bat.transform.localRotation;
+            // Fingers: four per fist, each a flattened band wrapped over the handle on the side the player sees
+            var toEye = Eye - knob; toEye -= aim * Vector3.Dot(toEye, aim); toEye = toEye.normalized;
+            var fingerRot = Quaternion.LookRotation(toEye, aim);
             for (int i = 0; i < 8; i++)
             {
                 var c = i < 4 ? hl : hr; int f = i % 4;
-                _knuckles[i].localPosition = c + aim * ((f - 1.5f) * .024f) + toEye * .05f + Vector3.up * .012f;
-                _knuckles[i].localScale = new Vector3(.03f, .03f, .05f); _knuckles[i].localRotation = _bat.transform.localRotation;
+                _knuckles[i].localPosition = c + aim * ((f - 1.5f) * .023f * K) + toEye * .034f * K;
+                _knuckles[i].localRotation = fingerRot; _knuckles[i].localScale = new Vector3(.082f, .021f, .05f) * K;
             }
-            _handL.localRotation = _handR.localRotation = _bat.transform.localRotation;
-            Vector3 wl = hl + (ShoulderL - hl).normalized * .05f, wr = hr + (ShoulderR - hr).normalized * .05f;
-            Segment(_sleeveL, ShoulderL, Vector3.Lerp(ShoulderL, wl, .52f), .17f); Segment(_foreL, Vector3.Lerp(ShoulderL, wl, .46f), wl, .1f);
-            Segment(_sleeveR, ShoulderR, Vector3.Lerp(ShoulderR, wr, .6f), .17f); Segment(_foreR, Vector3.Lerp(ShoulderR, wr, .54f), wr, .1f);
+            Vector3 wl = hl + (ShoulderL - hl).normalized * .05f * K, wr = hr + (ShoulderR - hr).normalized * .05f * K;
+            Segment(_sleeveL, ShoulderL, Vector3.Lerp(ShoulderL, wl, .52f), .17f * K); Segment(_foreL, Vector3.Lerp(ShoulderL, wl, .46f), wl, .095f * K);
+            Segment(_sleeveR, ShoulderR, Vector3.Lerp(ShoulderR, wr, .6f), .17f * K); Segment(_foreR, Vector3.Lerp(ShoulderR, wr, .54f), wr, .095f * K);
             // Black watch on the left wrist
             var along = (wl - ShoulderL).normalized;
-            Segment(_watch, wl - along * .1f, wl - along * .055f, .116f);
+            Segment(_watch, wl - along * .1f * K, wl - along * .055f * K, .112f * K);
             var up = Vector3.Cross(along, Vector3.Cross(Vector3.up, along)).normalized;
-            Segment(_watchFace, wl - along * .0775f + up * .05f, wl - along * .0775f + up * .068f, .062f);
+            Segment(_watchFace, wl - along * .0775f * K + up * .05f * K, wl - along * .0775f * K + up * .066f * K, .062f * K);
         }
 
         // ---------------------------------------------------------------- flow
@@ -431,7 +438,7 @@ namespace Bootman.Game
             }
             _trailLine.positionCount = TrailPoints; _trailLine.SetPositions(_trailPts);
             float far = FlightPoint(s, t).magnitude;
-            _trailLine.startWidth = .035f; _trailLine.endWidth = .05f + far * .009f;
+            _trailLine.startWidth = .03f; _trailLine.endWidth = .04f + far * .0045f;
         }
 
         /// <summary>Timing cue at the plate, as in the web game: the contact ring turns green and bold while a swing would

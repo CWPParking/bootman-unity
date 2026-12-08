@@ -102,7 +102,7 @@ namespace Bootman.Game
         static void Wall(Transform root)
         {
             var wall = Mats.Get("#1f4d3b", .15f); var cap = Mats.Get("#e8c64a", .3f);
-            var stands = CrowdMat(new Vector2(3, 1)); var rail = Mats.Get("#1b3d31", .1f); var roof = Mats.Get("#27483c", .2f); var steel = Mats.Get("#3a4a55", .4f, true);
+            var stands = CrowdMat(new Vector2(.18f, .25f)); var rail = Mats.Get("#1b3d31", .1f); var roof = Mats.Get("#27483c", .2f); var steel = Mats.Get("#3a4a55", .4f, true);
             const int segs = 30; float a0 = -Mathf.PI / 4 - .03f, a1 = Mathf.PI / 4 + .03f;
             for (int i = 0; i < segs; i++)
             {
@@ -129,8 +129,8 @@ namespace Bootman.Game
                 // bunting along the top of the wall
                 BeerPongArt.NoShadows(Shapes.Cyl("Bunting", root, mid + outward * -.24f + Vector3.up * (WallHeight + .75f), 1.3f, .05f, Mats.Get(i % 3 == 0 ? "#c8392f" : i % 3 == 1 ? "#f4f1e6" : "#24467c", .2f), new Vector3(90, yaw + 0, 0)));
             }
-            foreach (var (spray, label) in new[] { (-.6f, "365 FT"), (.06f, "385 FT"), (.6f, "365 FT") })
-                new DotSign("FenceSign", root, OnField(spray, FenceFeet(spray), 1.5f) - Dir(spray) * .45f, label, Mats.Hex("#e9e4d2"), 2f, 0, spray * Mathf.Rad2Deg);
+            foreach (var (spray, label) in new[] { (-.6f, "365 FT"), (.13f, "385 FT"), (.6f, "365 FT") })
+                new DotSign("FenceSign", root, OnField(spray, FenceFeet(spray), 1.5f) - Dir(spray) * 1.6f, label, Mats.Hex("#e9e4d2"), 2f, 0, spray * Mathf.Rad2Deg);
             // Flag pole in centre field
             var fp = OnField(-.1f, FenceFeet(.1f)) + Dir(-.1f) * 13;
             BeerPongArt.NoShadows(Shapes.Cyl("FlagPole", root, fp + Vector3.up * 11, .22f, 22, Mats.Get("#d9dde0", .5f, true)));
@@ -141,7 +141,7 @@ namespace Bootman.Game
         /// <summary>Covered grandstands down both lines, outside foul territory, with a low green wall and bunting.</summary>
         static void Grandstands(Transform root)
         {
-            var stands = CrowdMat(new Vector2(22, 1));
+            var stands = CrowdMat(new Vector2(2.2f, .25f));
             var green = Mats.Get("#1f4d3b", .15f); var roof = Mats.Get("#27483c", .2f); var steel = Mats.Get("#3a4a55", .4f, true);
             Color[] bunting = { Mats.Hex("#c8392f"), Mats.Hex("#f4f1e6"), Mats.Hex("#24467c") };
             foreach (var side in new[] { -1f, 1f })

@@ -130,7 +130,7 @@ namespace Bootman.Game
             _root.Add(stats);
 
             // Top centre: the call
-            _banner = S(new VisualElement { pickingMode = PickingMode.Ignore, name = "derby-banner" }, s => { s.position = Position.Absolute; s.top = new Length(11, LengthUnit.Percent); s.left = new Length(50, LengthUnit.Percent); s.translate = new Translate(new Length(-50, LengthUnit.Percent), 0); s.alignItems = Align.Center; s.backgroundColor = new Color(.03f, .08f, .15f, .55f); Radius(s, 10); Pad(s, 4, 16); });
+            _banner = S(new VisualElement { pickingMode = PickingMode.Ignore, name = "derby-banner" }, s => { s.position = Position.Absolute; s.top = new Length(11, LengthUnit.Percent); s.left = new Length(50, LengthUnit.Percent); s.translate = new Translate(new Length(-50, LengthUnit.Percent), 0); s.alignItems = Align.Center; s.backgroundColor = new Color(.03f, .08f, .15f, .86f); Radius(s, 10); Pad(s, 4, 16); Border(s, 1.5f, Brass); });
             _bannerStars = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.flexDirection = FlexDirection.Row; s.alignItems = Align.FlexEnd; s.marginBottom = 4; });
             foreach (var size in new[] { 9f, 13f, 9f }) _bannerStars.Add(S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.width = size; s.height = size; s.backgroundColor = Brass; s.rotate = new Rotate(45); s.marginLeft = 7; s.marginRight = 7; }));
             _banner.Add(_bannerStars);

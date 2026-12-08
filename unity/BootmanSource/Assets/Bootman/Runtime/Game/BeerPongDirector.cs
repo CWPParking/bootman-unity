@@ -280,7 +280,7 @@ namespace Bootman.Game
 
             UpdateBall(dt); UpdatePreview(); UpdateCups(); UpdateBootman(dt);
             _hud.SetStats(_g.Remaining, _g.CupsCleared, _g.Attempts);
-            _hud.SetAim(_g.Angle, _g.Power, PongGame.Feet(_g.Preview().Range), _g.CanAct, _g.Dragging);
+            _hud.SetAim(_g.Angle, _g.Power, PongGame.Feet(_g.Preview().Range), _g.CanAct, _g.Dragging, _g.Flight != null && _g.Wait > PongGame.SettleSeconds);
             _hud.SetMessage(_g.Message);
         }
 

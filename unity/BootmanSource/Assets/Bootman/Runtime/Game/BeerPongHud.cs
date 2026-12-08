@@ -90,7 +90,7 @@ namespace Bootman.Game
             stats.Add(t.box); stats.Add(c.box); stats.Add(sh.box); _time = t.value; _cups = c.value; _shots = sh.value; _time.name = "pong-time"; _cups.name = "pong-cups"; _shots.name = "pong-shots";
             _root.Add(stats);
 
-            _message = S(L("", 14, Cream, true), s => { s.position = Position.Absolute; s.top = 70; s.left = 16; s.right = 16; s.unityTextAlign = TextAnchor.MiddleCenter; });
+            _message = S(L("", 12, Cream, true), s => { s.position = Position.Absolute; s.top = 66; s.left = 8; s.maxWidth = new Length(44, LengthUnit.Percent); s.backgroundColor = Plate; Radius(s, 10); Pad(s, 4, 10); }); // under the title, clear of the neon sign
             _message.pickingMode = PickingMode.Ignore; _message.name = "pong-message"; _root.Add(_message);
 
             _banner = PlateBox(8, 18); _banner.style.position = Position.Absolute; _banner.style.top = new Length(30, LengthUnit.Percent); _banner.style.alignSelf = Align.Center;
@@ -107,13 +107,13 @@ namespace Bootman.Game
             _hint = S(L("PULL BACK  •  AIM  •  RELEASE", 13, Cream, true), s => { s.alignSelf = Align.Center; s.backgroundColor = Plate; Radius(s, 14); Pad(s, 5, 14); Border(s, 1.5f, Brass); s.marginBottom = 6; });
             _hint.pickingMode = PickingMode.Ignore; _bottom.Add(_hint);
 
-            _controls = PlateBox(6, 10); _controls.pickingMode = PickingMode.Position; _controls.style.marginBottom = 6; _controls.style.maxWidth = 420; _controls.style.width = new Length(100, LengthUnit.Percent); _controls.style.alignSelf = Align.Center;
+            // The fine-aim sliders sit on the bottom edge between the distance plate and the buttons, clear of the table.
+            _controls = PlateBox(3, 8); _controls.pickingMode = PickingMode.Position; _controls.style.flexGrow = 1; _controls.style.flexShrink = 1; _controls.style.flexBasis = 0; _controls.style.maxWidth = 340; _controls.style.marginLeft = 8; _controls.style.marginRight = 8;
             _angle = new Slider("Direction", -(float)PongGame.MaxAngle, (float)PongGame.MaxAngle) { name = "pong-angle" };
             _powerSlider = new Slider("Power", 0, 100) { name = "pong-power" };
-            foreach (var sl in new[] { _angle, _powerSlider }) { sl.style.marginTop = 2; sl.style.marginBottom = 2; sl.labelElement.style.color = Cream; sl.labelElement.style.minWidth = 70; _controls.Add(sl); }
+            foreach (var sl in new[] { _angle, _powerSlider }) { sl.style.marginTop = 2; sl.style.marginBottom = 2; sl.labelElement.style.color = Cream; sl.labelElement.style.minWidth = 64; sl.labelElement.style.fontSize = 11; _controls.Add(sl); }
             _angle.RegisterValueChangedCallback(e => AngleChanged?.Invoke(e.newValue));
             _powerSlider.RegisterValueChangedCallback(e => PowerChanged?.Invoke(e.newValue / 100f));
-            _bottom.Add(_controls);
 
             var row = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.flexDirection = FlexDirection.Row; s.alignItems = Align.FlexEnd; s.justifyContent = Justify.SpaceBetween; });
             var dp = PlateBox(6, 12); dp.style.minWidth = 150;
@@ -122,6 +122,7 @@ namespace Bootman.Game
             var pRow = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.flexDirection = FlexDirection.Row; s.justifyContent = Justify.SpaceBetween; });
             pRow.Add(L("POWER ", 12, Cream, true)); _power = L("-", 17, Brass, true); _power.name = "pong-power-value"; pRow.Add(_power); dp.Add(pRow);
             row.Add(dp);
+            row.Add(_controls);
             var buttons = S(new VisualElement(), s => { s.alignItems = Align.Stretch; s.minWidth = 150; });
             _throw = MakeButton(new SheetButton { Label = "THROW BALL", Style = ButtonStyle.Gold, OnClick = () => Throw?.Invoke() }); _throw.name = "pong-throw"; _throw.style.marginTop = 0;
             buttons.Add(_throw);
@@ -174,14 +175,16 @@ namespace Bootman.Game
             _time.style.color = remaining <= 10 ? Mats.Hex("#ff8a7f") : Cream;
         }
 
-        public void SetAim(double angle, double power, string distance, bool interactive, bool dragging)
+        public void SetAim(double angle, double power, string distance, bool interactive, bool dragging, bool flying = true)
         {
             _distance.text = distance; _power.text = $"{Mathf.RoundToInt((float)power * 100)}%";
             if (_angle.focusController?.focusedElement != _angle) _angle.SetValueWithoutNotify((float)angle);
             if (_powerSlider.focusController?.focusedElement != _powerSlider) _powerSlider.SetValueWithoutNotify((float)power * 100);
             _angle.label = $"Direction {Mathf.Abs((float)angle):0}° {(angle < -.5 ? "left" : angle > .5 ? "right" : "center")}";
             _angle.SetEnabled(interactive); _powerSlider.SetEnabled(interactive); _throw.SetEnabled(interactive);
-            _throw.text = interactive ? "THROW BALL" : "BALL IN FLIGHT…";
+            _throw.text = interactive ? "THROW BALL" : flying ? "BALL IN FLIGHT…" : "NEXT BALL…";
+            // While the player pulls the ball back the sliders step aside so the hand and ball stay in view.
+            _controls.style.visibility = dragging ? Visibility.Hidden : Visibility.Visible;
             _hint.text = dragging ? "RELEASE TO THROW  •  MORE PULL = MORE DISTANCE" : "PULL BACK  •  AIM  •  RELEASE";
         }
 
@@ -221,7 +224,7 @@ namespace Bootman.Game
 
         public void ShowCard(string title, string tag, string body, string footnote, SheetButton primary, SheetButton secondary)
         {
-            HideOverlay(); CancelDrag();
+            HideOverlay(); CancelDrag(); _banner.style.display = DisplayStyle.None; // no stale call showing through the card
             _overlay = S(new VisualElement { name = "pong-overlay" }, s => { s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0; s.justifyContent = Justify.Center; s.alignItems = Align.Center; s.backgroundColor = new Color(0, 0, 0, .35f); });
             var card = S(new VisualElement(), s => { s.backgroundColor = new Color(.07f, .1f, .11f, .96f); Radius(s, 18); Pad(s, 16, 18); s.maxWidth = 440; s.marginLeft = 16; s.marginRight = 16; Border(s, 1.5f, Brass); });
             card.Add(L(tag, 11, Brass, true));

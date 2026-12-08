@@ -69,7 +69,7 @@ namespace Bootman.Tests
                 Assert.AreEqual(0f, Time.timeScale, "the derby holds the patrol paused through the host");
                 Assert.IsTrue(d.Hud.OverlayVisible, "ready card");
                 Assert.Greater(d.BatTip.x, d.BatKnob.x + .5f, "ready stance: bat held out across the view, as in the reference");
-                Assert.That(d.BatLength, Is.InRange(.6f, 1.4f), "the bat is bat-sized whatever the rig's bone scale");
+                Assert.That(d.BatLength, Is.InRange(.6f, DerbyDirector.MaxBatLength + .2f), "the bat is bat-sized whatever the rig's bone scale");
                 Shot(d, "01-ready"); if (Live) yield return LiveShot("01-ready");
 
                 d.TestStart();
