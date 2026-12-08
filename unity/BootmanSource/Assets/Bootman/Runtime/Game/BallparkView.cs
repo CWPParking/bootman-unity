@@ -83,18 +83,18 @@ namespace Bootman.Game
             foreach (var (spray, label) in new[] { (-.72f, "365"), (0f, "385"), (.72f, "365") })
             {
                 var p = OnField(spray, FenceFeet(spray) - 1.2f, 1.7f);
-                Shapes.Box("SignBack", root, p + Dir(spray) * .1f, new Vector3(4.2f, 2.2f, .1f), Mats.Get("#0d2c36", .2f), new Vector3(0, spray * Mathf.Rad2Deg, 0));
-                Shapes.Text("FenceSign", root, p, label, Mats.Hex("#f6cd5a"), 1.6f, spray * Mathf.Rad2Deg, false);
+                Shapes.Box("SignBack", root, p + Dir(spray) * .1f, new Vector3(5.2f, 2.4f, .1f), Mats.Get("#0d2c36", .2f), new Vector3(0, spray * Mathf.Rad2Deg, 0));
+                Shapes.Text("FenceSign", root, p, label, Mats.Hex("#f6cd5a"), 3.6f, spray * Mathf.Rad2Deg, false);
             }
             // Scoreboard above straight-away centre
             float cz = FenceFeet(0) * Ft + 24;
             BeerPongArt.NoShadows(Shapes.Box("Scoreboard", root, new Vector3(0, 21, cz), new Vector3(38, 13, 1), Mats.Get("#0d3148", .2f)));
             BeerPongArt.NoShadows(Shapes.Box("ScoreboardTrim", root, new Vector3(0, 21, cz + .2f), new Vector3(39.5f, 14.5f, 1), Mats.Get("#8aa8a7", .3f)));
             foreach (var x in new[] { -14f, 14f }) BeerPongArt.NoShadows(Shapes.Box("ScoreboardLeg", root, new Vector3(x, 8, cz + .3f), new Vector3(1.2f, 16, 1.2f), Mats.Get("#243d51", .2f)));
-            Shapes.Text("BoardTitle", root, new Vector3(0, 24.2f, cz - .7f), "BOOTMAN FIELD", Mats.Hex("#f7f1e1"), 2.4f, 0, false);
-            b.BoardShot = Shapes.Text("BoardShot", root, new Vector3(0, 18.6f, cz - .7f), "CLEAR THE FENCE", Mats.Hex("#f6c945"), 2.9f, 0, false).GetComponent<TextMesh>();
+            Shapes.Text("BoardTitle", root, new Vector3(0, 24.2f, cz - .7f), "BOOTMAN FIELD", Mats.Hex("#f7f1e1"), 5.2f, 0, false);
+            b.BoardShot = Shapes.Text("BoardShot", root, new Vector3(0, 18.6f, cz - .7f), "CLEAR THE FENCE", Mats.Hex("#f6c945"), 4.6f, 0, false).GetComponent<TextMesh>();
             // Dusk sky behind everything (opaque gradient on an unlit quad)
-            BeerPongArt.Billboard("Sky", root, new Vector3(0, 150, 330), new Vector2(1400, 420), BeerPongArt.Sky, Color.white, -10);
+            BeerPongArt.Billboard("Sky", root, new Vector3(0, 150, 330), new Vector2(3200, 420), BeerPongArt.Sky, Color.white, -10);
             BeerPongArt.Billboard("Sun", root, new Vector3(150, 46, 325), new Vector2(60, 60), BeerPongArt.SoftDisc, new Color(1f, .88f, .63f, .85f), -9);
         }
 

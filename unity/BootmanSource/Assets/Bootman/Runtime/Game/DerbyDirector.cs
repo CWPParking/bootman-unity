@@ -35,6 +35,7 @@ namespace Bootman.Game
         public Vector3 BallLocal => _ball.localPosition;
         public bool BallVisible => _ball.gameObject.activeSelf;
         public string BoardText => _park.BoardShot.text;
+        public float BatLength { get { var r = _bat.GetComponentsInChildren<Renderer>(); var b = r[0].bounds; foreach (var x in r) b.Encapsulate(x.bounds); return b.size.magnitude; } }
         public bool ContactRingReady => _g.Phase == DerbyPhase.Playing && _g.Wait <= 0 && Math.Abs(_g.Time - _g.PlateTime) <= DerbyGame.Info(_g.Mode).HomeRunWindow;
         public void TestStart() => StartRound();
         public bool TestSwing() => DoSwing();
@@ -82,6 +83,9 @@ namespace Bootman.Game
             _pitcher.name = "Pitcher"; _pitcher.transform.localPosition = new Vector3(0, .23f, B.MoundZ); _pitcher.transform.localRotation = Quaternion.Euler(0, 180, 0);
             var wood = BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#e8c58a"), new Vector2(1, 1), .5f);
             _bat = Shapes.Node("Bat", _batter.HandR, Vector3.zero);
+            // The rig's hand bones carry the FBX import scale; cancel it so the bat is 0.9 m, not 90 m.
+            var hs = _batter.HandR.lossyScale;
+            _bat.transform.localScale = new Vector3(1 / Mathf.Max(1e-4f, Mathf.Abs(hs.x)), 1 / Mathf.Max(1e-4f, Mathf.Abs(hs.y)), 1 / Mathf.Max(1e-4f, Mathf.Abs(hs.z)));
             Shapes.Cyl("Barrel", _bat.transform, new Vector3(0, -.52f, 0), .07f, .62f, wood);
             Shapes.Cyl("Handle", _bat.transform, new Vector3(0, -.1f, 0), .04f, .3f, wood);
 
@@ -92,8 +96,8 @@ namespace Bootman.Game
 
             var camGo = new GameObject("DerbyCamera"); camGo.transform.SetParent(transform, false);
             _cam = camGo.AddComponent<Camera>();
-            _cam.nearClipPlane = .1f; _cam.farClipPlane = 600; _cam.depth = 5;
-            _cam.clearFlags = CameraClearFlags.SolidColor; _cam.backgroundColor = new Color(.09f, .18f, .34f);
+            _cam.nearClipPlane = .1f; _cam.farClipPlane = 1600; _cam.depth = 5;
+            _cam.clearFlags = CameraClearFlags.SolidColor; _cam.backgroundColor = new Color(.3f, .3f, .42f);
             if (FindAnyObjectByType<AudioListener>() == null) camGo.AddComponent<AudioListener>();
             if (_standalone) camGo.tag = "MainCamera";
 

@@ -57,6 +57,7 @@ namespace Bootman.Tests
                 Assert.AreEqual(0f, Time.timeScale, "the derby holds the patrol paused through the host");
                 Assert.IsTrue(d.Hud.OverlayVisible, "ready card");
                 Assert.IsTrue(d.Batter.UsesRiggedModel, "the same rigged Bootman bats");
+                Assert.That(d.BatLength, Is.InRange(.6f, 1.4f), "the bat is bat-sized whatever the rig's bone scale");
                 Shot(d, "01-ready");
 
                 d.TestStart();
