@@ -41,7 +41,7 @@ namespace Bootman.Game
         {
             Application.targetFrameRate = 60;
             _rng = new SystemRandom();
-            _store ??= new LocalSaveStore();
+            _store ??= BackendServices.CreateSaveStore();
             _world = new GameObject("World").transform; _world.SetParent(transform, false);
             SetupLighting();
             LotView.Build(_world);

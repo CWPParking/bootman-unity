@@ -1,0 +1,14 @@
+{
+    "name": "Bootman.Backend",
+    "rootNamespace": "Bootman.Backend",
+    "references": ["Bootman.Domain", "Bootman.Contracts"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": true
+}
