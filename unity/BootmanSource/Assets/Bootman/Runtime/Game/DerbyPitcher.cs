@@ -83,8 +83,8 @@ namespace Bootman.Game
             else
             {
                 float w = Mathf.Clamp01(windup), lift = Mathf.Sin(Mathf.Clamp01(w / .75f) * Mathf.PI);
-                armR = Mathf.Lerp(-40, 150, Mathf.SmoothStep(0, 1, Mathf.Clamp01((w - .35f) / .65f))); elbR = Mathf.Lerp(-80, 40, Mathf.SmoothStep(0, 1, Mathf.Clamp01((w - .35f) / .65f))); // forearm carries on upward, ball above the head
-                armL = Mathf.Lerp(-40, -95, Mathf.SmoothStep(0, 1, Mathf.Clamp01((w - .35f) / .65f))); elbL = Mathf.Lerp(-85, -60, w);
+                armR = Mathf.Lerp(-40, 150, Mathf.SmoothStep(0, 1, Mathf.Clamp01((w - .15f) / .6f))); elbR = Mathf.Lerp(-80, 40, Mathf.SmoothStep(0, 1, Mathf.Clamp01((w - .15f) / .6f))); // forearm carries on upward, ball above the head
+                armL = Mathf.Lerp(-40, -95, Mathf.SmoothStep(0, 1, Mathf.Clamp01((w - .15f) / .6f))); elbL = Mathf.Lerp(-85, -60, w);
                 knee = lift; turn = Mathf.Lerp(0, 70, Mathf.SmoothStep(0, 1, Mathf.Clamp01(w / .5f))); lean = -4 * lift; stride = Mathf.Clamp01((w - .75f) / .25f) * .5f;
                 snap = w > 0;
             }

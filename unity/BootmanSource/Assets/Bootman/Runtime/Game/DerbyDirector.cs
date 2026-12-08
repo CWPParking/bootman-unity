@@ -478,8 +478,8 @@ namespace Bootman.Game
             for (int i = 0; i < TrailPoints; i++) _trailPts[i] = transform.TransformPoint(FlightPoint(s, u * i / (TrailPoints - 1f), _contact));
             _trailLine.positionCount = TrailPoints; _trailLine.SetPositions(_trailPts);
             float far = (FlightPoint(s, u, _contact) - _contact).magnitude;
-            float wide = .07f + far * .02f; // widens quickly, so the far part of the arc stays a solid band
-            _trailLine.widthCurve = new AnimationCurve(new Keyframe(0, .035f), new Keyframe(.12f, .035f + wide * .55f), new Keyframe(1, wide));
+            float wide = .05f + far * .007f; // widens quickly, so the far part of the arc stays a solid band
+            _trailLine.widthCurve = new AnimationCurve(new Keyframe(0, .025f), new Keyframe(.12f, .03f + wide * .3f), new Keyframe(1, wide));
             // once the ball is down the trail fades out, so it is gone before the next pitch
             float fade = u < 1 ? 1 : Mathf.Clamp01(1 - (SinceContact - HitStop - FlightSeconds - (s.HomeRun ? .45f : 0)) / .45f);
             _trailLine.startColor = new Color(1f, .7f, .08f, .85f * fade); _trailLine.endColor = new Color(1f, .8f, .15f, 1f * fade);

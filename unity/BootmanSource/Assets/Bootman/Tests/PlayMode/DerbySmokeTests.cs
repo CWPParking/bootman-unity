@@ -88,7 +88,7 @@ namespace Bootman.Tests
                 Assert.AreEqual(DerbyPitchStage.Set, g.Stage); Assert.IsTrue(d.TestSetPower(1f));
                 yield return Frames(2);
                 Assert.AreEqual("100%", ui.Q<Label>("derby-power-pct").text);
-                yield return WaitFor(() => g.Stage == DerbyPitchStage.Windup && g.WindupProgress > .5, 3, "windup");
+                yield return WaitFor(() => g.Stage == DerbyPitchStage.Windup && g.WindupProgress > .78, 3, "top of the windup");
                 Assert.IsTrue(g.PowerLocked); Assert.IsFalse(d.TestSetPower(.2f)); Assert.AreEqual(1, g.PowerLevel);
                 yield return Frames(2);
                 Assert.IsTrue(d.Hud.PowerLockedShown, "the slider shows it is locked");
