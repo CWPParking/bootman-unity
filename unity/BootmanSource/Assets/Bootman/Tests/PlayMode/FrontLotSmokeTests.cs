@@ -131,7 +131,7 @@ namespace Bootman.Tests
             {
                 menus.Open(screen);
                 Assert.IsTrue(menus.IsOpen, screen + " opens");
-                yield return null;
+                yield return new WaitForSecondsRealtime(.35f); // the "scroll for more" chip updates in Tick at 4 Hz
                 yield return Shot("09-menu-" + screen.ToString().ToLowerInvariant());
                 menus.Close();
                 Assert.IsFalse(menus.IsOpen, screen + " closes");
