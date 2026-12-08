@@ -96,7 +96,7 @@ namespace Bootman.Game
             // The only two extra real lights: short-range warm fills at the door and over the lounge corner. Ranges stop
             // short of the pong table so its own lighting is unchanged.
             b.Lights.Add(PointLight(root, "DoorSconceLight", new Vector3(1.4f, 1.9f, 5.35f), new Color(1f, .74f, .46f), 2.0f, 1.4f));
-            b.Lights.Add(PointLight(root, "LoungeLight", new Vector3(3.4f, 2.1f, 3.9f), new Color(1f, .8f, .56f), 2.5f, 1.3f));
+            b.Lights.Add(PointLight(root, "LoungeLight", new Vector3(2.8f, 2.1f, 3.5f), new Color(1f, .8f, .56f), 2.5f, 1.3f));
 
             // Right wall: dartboard, framed picture, red booth pair
             var dart = Shapes.Node("Dartboard", root, new Vector3(4.47f, 1.75f, 3.6f), new Vector3(0, 0, 90)).transform;
@@ -160,7 +160,7 @@ namespace Bootman.Game
         /// Bench backs are kept low (1.1 m) so seated patrons show over the near one.</summary>
         static void Booth(Transform root)
         {
-            var booth = Shapes.Node("Booth", root, new Vector3(3.85f, 0, 4.85f)).transform;
+            var booth = Shapes.Node("Booth", root, new Vector3(BoothX, 0, 4.85f)).transform;
             var leather = BeerPongArt.Textured(BeerPongArt.Tufted, Mats.Hex("#8a2026"), new Vector2(4, 2), .5f);
             var roll = Mats.Get("#74191f", .55f); var wood = BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#4a2a1a"), new Vector2(1, 2), .45f);
             foreach (var s in new[] { -1f, 1f }) // -1: bench nearer the camera (faces +Z), +1: bench against the back wall
@@ -202,7 +202,7 @@ namespace Bootman.Game
         {
             foreach (var z in new[] { .3f, 2.1f, 3.9f }) DecoPendant(root, new Vector3(-3.35f, 2.55f, z), .34f, "#8a6a2c");
             DecoPendant(root, new Vector3(HighTable.x, 2.4f, HighTable.z), .4f, "#1f2a26");
-            DecoPendant(root, new Vector3(3.8f, 2.15f, 4.85f), .36f, "#1f2a26");
+            DecoPendant(root, new Vector3(BoothX - .05f, 2.15f, 4.85f), .36f, "#1f2a26");
 
             var ht = Shapes.Node("HighTable", root, HighTable).transform; var metal = Mats.Get("#2a2a2a", .6f, true);
             Shapes.Cyl("Top", ht, new Vector3(0, 1.05f, 0), .62f, .04f, BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#6a3d22"), new Vector2(1, 1), .6f));
@@ -214,7 +214,7 @@ namespace Bootman.Game
             Candle(ht, new Vector3(.05f, 1.07f, -.1f));
             BeerPongArt.NoShadows(ht.gameObject);
 
-            var barrel = Shapes.Node("Barrel", root, new Vector3(2.85f, 0, 5.45f)).transform;
+            var barrel = Shapes.Node("Barrel", root, new Vector3(4.1f, 0, 5.45f)).transform;
             var stave = BeerPongArt.Textured(BeerPongArt.Wood, Mats.Hex("#7a4a2a"), new Vector2(3, 1), .35f); var hoop = Mats.Get("#2b2622", .6f, true);
             Shapes.Cyl("Body", barrel, new Vector3(0, .45f, 0), .56f, .9f, stave);
             Shapes.Cyl("Belly", barrel, new Vector3(0, .45f, 0), .64f, .46f, stave);
@@ -241,7 +241,8 @@ namespace Bootman.Game
 
         // ---------------------------------------------------------------- patrons
 
-        static readonly Vector3 HighTable = new Vector3(2.85f, 0, 3.25f);
+        static readonly Vector3 HighTable = new Vector3(2.5f, 0, 2.6f);
+        const float BoothX = 3.0f;   // far enough left to sit inside the gameplay camera's frame
         const float StoolSeatTop = .85f, BoothSeatTop = .5f;
 
         /// <summary>Seven stylised background patrons (primitives only, muted and darkened, no shadows): two on bar
@@ -254,11 +255,11 @@ namespace Bootman.Game
             // name, position (floor point), yaw (0 faces +Z), seat-top height (0 = standing), look index, holds a glass
             list.Add(Patron(all, "PatronStoolA", new Vector3(-2.75f, 0, 3.2f), 60, StoolSeatTop, 0, true));
             list.Add(Patron(all, "PatronStoolB", new Vector3(-2.75f, 0, 4.4f), 150, StoolSeatTop, 1, false));
-            list.Add(Patron(all, "PatronBoothA", new Vector3(3.62f, 0, 4.15f), 0, BoothSeatTop, 2, false));
-            list.Add(Patron(all, "PatronBoothB", new Vector3(4.02f, 0, 5.55f), 180, BoothSeatTop, 3, true));
-            list.Add(Patron(all, "PatronStandA", new Vector3(2.3f, 0, 3.05f), 70, 0, 4, true));
-            list.Add(Patron(all, "PatronStandB", new Vector3(3.42f, 0, 3.0f), -100, 0, 5, false));
-            list.Add(Patron(all, "PatronStandC", new Vector3(2.72f, 0, 3.85f), 172, 0, 6, true));
+            list.Add(Patron(all, "PatronBoothA", new Vector3(BoothX - .23f, 0, 4.15f), 0, BoothSeatTop, 2, false));
+            list.Add(Patron(all, "PatronBoothB", new Vector3(BoothX + .17f, 0, 5.55f), 180, BoothSeatTop, 3, true));
+            list.Add(Patron(all, "PatronStandA", new Vector3(1.95f, 0, 2.4f), 70, 0, 4, true));
+            list.Add(Patron(all, "PatronStandB", new Vector3(3.07f, 0, 2.35f), -100, 0, 5, false));
+            list.Add(Patron(all, "PatronStandC", new Vector3(2.37f, 0, 3.2f), 172, 0, 6, true));
             for (int i = 4; i < 7; i++) // blob shadows stay on the floor when a patron hops
                 BeerPongArt.FlatDecal("PatronShadow", all, new Vector3(list[i].localPosition.x, .02f, list[i].localPosition.z), new Vector2(.75f, .75f), BeerPongArt.SoftDisc, new Color(0, 0, 0, .38f), -3);
             return list;
@@ -286,14 +287,20 @@ namespace Bootman.Game
             else foreach (var lx in new[] { -.1f, .1f }) Shapes.Cyl("Leg", p, new Vector3(lx, .41f, 0), .15f, .82f, pants);
             Shapes.Prim(PrimitiveType.Capsule, "Torso", p, new Vector3(0, hip + .3f, 0), new Vector3(.4f, .31f, .25f), shirt);
             Shapes.Ball("Head", p, new Vector3(0, hip + .75f, .01f), Vector3.one * .25f, skin);
+            var eye = Mats.Get("#1a1410", .3f);
+            foreach (var ex in new[] { -.045f, .045f }) Shapes.Ball("Eye", p, new Vector3(ex, hip + .77f, .118f), Vector3.one * .03f, eye);
+            Shapes.Box("Mouth", p, new Vector3(0, hip + .7f, .118f), new Vector3(.06f, .012f, .02f), eye);
             Shapes.Ball("Hair", p, new Vector3(0, hip + .8f, -.02f), new Vector3(.265f, .2f, .265f), hair);
             Shapes.Prim(PrimitiveType.Capsule, "ArmL", p, new Vector3(-.25f, hip + .32f, 0), new Vector3(.1f, .27f, .1f), shirt, new Vector3(0, 0, -7));
             if (glass)
             {
                 // Forearm raised forward: the arm's lower end points along (0, -.5, .866) from the shoulder
-                var shoulder = new Vector3(.25f, hip + .54f, 0); var dir = new Vector3(0, -.5f, .866f);
-                Shapes.Prim(PrimitiveType.Capsule, "ArmR", p, shoulder + dir * .27f, new Vector3(.1f, .27f, .1f), shirt, new Vector3(-60, 0, 0));
-                Shapes.Cyl("Glass", p, shoulder + dir * .56f + new Vector3(0, .05f, 0), .07f, .12f, Mats.Get("#8a6522", .8f));
+                // Upper arm hangs close to the body, forearm bent up in front of the chest with the glass
+                var shoulder = new Vector3(.25f, hip + .54f, 0); var down = new Vector3(0, -.97f, .24f); var elbow = shoulder + down * .26f; var fore = new Vector3(-.2f, .45f, .87f).normalized;
+                Shapes.Prim(PrimitiveType.Capsule, "ArmR", p, shoulder + down * .13f, new Vector3(.1f, .15f, .1f), shirt, new Vector3(-14, 0, 0));
+                var f = Shapes.Prim(PrimitiveType.Capsule, "ForearmR", p, elbow + fore * .11f, new Vector3(.085f, .13f, .085f), shirt);
+                f.transform.localRotation = Quaternion.FromToRotation(Vector3.up, fore);
+                Shapes.Cyl("Glass", p, elbow + fore * .25f + new Vector3(0, .04f, 0), .07f, .12f, Mats.Get("#8a6522", .8f));
             }
             else Shapes.Prim(PrimitiveType.Capsule, "ArmR", p, new Vector3(.25f, hip + .32f, 0), new Vector3(.1f, .27f, .1f), shirt, new Vector3(0, 0, 7));
             BeerPongArt.NoShadows(p.gameObject);
@@ -384,7 +391,6 @@ namespace Bootman.Game
             // Brass accents: studs along both side rails, a plate on the near rail, a trim line under the bed
             for (int i = 0; i < 7; i++) foreach (var sx in new[] { -1f, 1f })
                     Shapes.Ball("BrassStud", t, new Vector3(sx * (x - .035f), TableTop + rh - .01f, TableNear + .25f + i * (len - .5f) / 6), new Vector3(.03f, .012f, .03f), brass);
-            Shapes.Box("BrassPlate", t, new Vector3(.45f, TableTop + rh - .008f, TableNear - rw / 2), new Vector3(.3f, .004f, .07f), brass);
             Shapes.Box("BrassTrim", t, new Vector3(FeltHalfWidth + .152f, TableTop - .122f, mid), new Vector3(.006f, .014f, len + .3f), brass);
             Shapes.Box("BrassTrim", t, new Vector3(0, TableTop - .122f, TableNear - .152f), new Vector3(FeltHalfWidth * 2 + .3f, .014f, .006f), brass);
             // Ball tray as in the renderings: a shallow wooden tray with a brass lip, hung off the outside of the near
