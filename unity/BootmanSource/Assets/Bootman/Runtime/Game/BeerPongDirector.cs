@@ -443,8 +443,8 @@ namespace Bootman.Game
             _bootman.PoseThrow(Mathf.Clamp01(_wind + (_g.State == PongState.Throwing ? .3f : 0)) * .6f, body * .5f);
             _bootman.transform.localRotation = Quaternion.Euler(0, 24 + (float)_g.Angle * .5f, 0);
             if (_armIk == null) return;
-            // the wrist sits just behind and under the ball
-            _armIk.Target = transform.TransformPoint(_handPos - aim * .06f + Vector3.down * .03f);
+            // the wrist sits under the ball
+            _armIk.Target = transform.TransformPoint(_handPos - aim * .03f + Vector3.down * .075f);   // ball rides on top of the fingers, in view
             _armIk.Weight = 1;
         }
 
