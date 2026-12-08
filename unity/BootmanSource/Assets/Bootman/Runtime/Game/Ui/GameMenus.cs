@@ -232,6 +232,18 @@ namespace Bootman.Game.Ui
                 string id = item.Id; Btn(c, item.Price == 0 ? "UNLOCK" : "BUY LOT ACCESS", ButtonStyle.Primary, why == null, () => Buy(id));
             }
 
+            // Shirt colours: approved by Chris on 2026-12-08. Navy stays the default; cap and polo change together.
+            Section("Uniform");
+            var uni = ShopRules.Item("uniform"); bool ownsUni = s.Shop.Owned.Contains("uniform");
+            var uc = Card(uni.Name, uni.Description, ownsUni ? "OWNED" : MenuText.Credits(uni.Price));
+            if (!ownsUni) Btn(uc, "BUY UNIFORM COLORS", ButtonStyle.Primary, s.Credits >= uni.Price, () => Buy("uniform"));
+            else
+            {
+                var shirts = new List<(string, bool, Action)>();
+                foreach (var col in ShopRules.Uniforms) { string cc = col; shirts.Add((cc.ToUpperInvariant(), s.Shop.Uniform == cc, () => { if (_ctx.Commands.WearUniform(cc)) Done("Uniform set to " + cc + "."); })); }
+                Choices(uc, shirts);
+            }
+
             Section("Company car");
             var decal = ShopRules.Item("decal"); bool ownsDecal = s.Shop.Owned.Contains("decal");
             var dc = Card(decal.Name, decal.Description, ownsDecal ? "OWNED" : MenuText.Credits(decal.Price));
@@ -251,8 +263,6 @@ namespace Bootman.Game.Ui
                 var c = Card(item.Name, item.Description, owned ? "PLACED" : MenuText.Credits(item.Price));
                 string id = item.Id; if (!owned) Btn(c, "BUY", ButtonStyle.Primary, s.Credits >= item.Price && ShopRules.LotUnlocked(s, area), () => Buy(id));
             }
-            // The "uniform" item (forest or burgundy shirt) is deliberately not offered here: Bootman's navy polo is
-            // canon and stays on until Chris approves colour variants.
         }
 
         // ------------------------------------------------------------------ equipment

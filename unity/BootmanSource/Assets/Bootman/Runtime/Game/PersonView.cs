@@ -121,6 +121,9 @@ namespace Bootman.Game
             _legR = Leg("R", .1f, out _shinR);
         }
 
+        /// <summary>Bootman's shirt colour from the shop (ShopState.Uniform). No effect on drivers or the fallback figure.</summary>
+        public void SetUniform(string colour) { if (_rig != null) _rig.SetUniform(colour); }
+
         /// <summary>Guards the canon rule "exactly two arms and two hands".</summary>
         public void AssertAnatomy()
         {

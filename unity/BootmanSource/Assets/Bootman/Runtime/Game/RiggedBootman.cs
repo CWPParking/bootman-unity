@@ -69,6 +69,24 @@ namespace Bootman.Game
             }
         }
 
+        string _uniform = "navy";
+        /// <summary>Shows the shop's shirt colour ("navy", "forest" or "burgundy"; ShopState.Uniform). The cap and polo
+        /// change together; everything else stays canon. Colour variants are recoloured copies of the albedo texture
+        /// (Bootman_Texture_0_forest / _burgundy). Unknown or missing colours fall back to navy.</summary>
+        public void SetUniform(string colour)
+        {
+            if (string.IsNullOrEmpty(colour)) colour = "navy";
+            if (colour == _uniform) return;
+            var tex = colour == "navy" ? null : Resources.Load<Texture2D>(AlbedoPath + "_" + colour);
+            if (tex == null) { tex = Resources.Load<Texture2D>(AlbedoPath); colour = "navy"; }
+            if (tex == null) return;
+            _uniform = colour;
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+                foreach (var m in r.materials)
+                    foreach (var prop in new[] { "_BaseMap", "_MainTex" }) if (m != null && m.HasProperty(prop)) m.SetTexture(prop, tex);
+        }
+        public string Uniform => _uniform;
+
         bool Init()
         {
             Animator = GetComponentInChildren<Animator>();
