@@ -24,6 +24,7 @@ Unity verification on Chris's PC (Unity 6000.6.12f1, URP 17.6.0, Input System on
 - `unity/DomainTests`: `dotnet test` → 20/20 passed (economy, two-boot stock, legal/unknown never bootable, tips, call waits, upset/late dialogue gates, shift clock, duplicate op ids, arrivals, tampered saves, install/removal timelines, unobstructed walking/driving routes, layout).
 - `unity/CompileCheck`: Bootman.Domain + Bootman.Game compile with 0 errors/0 warnings against UnityEngine 2021.3 reference assemblies. Unity 6 compile is NOT yet verified.
 - `unity/BackendTests`: 5/5 passed, including 2 end-to-end tests of the C# client against the real Auth + Functions + Firestore emulators (anonymous sign-in, identity restored from the refresh token, private save/load, replayed operation, CAS conflict, welcome spins, grant claimed once, nickname, leaderboard opt-in/leave, demo progress not ranked, offline never throws). Unity's UnityWebRequest transport is compile-checked only.
+- Unity on Chris's PC, main 9baada6 (core c6d06c7 + art/UI): EditMode 60/60, PlayMode 4/4 — flow A (FrontLotSmokeTests, 51 s), flow B (QaBeerPongPauseTests: patrol state byte-identical while in the tavern, replay during flight, exit, clock and removal call resume), BeerPongSmokeTests 2/2. Uniform blotches fixed. Open visual bugs: magenta taillights/identical cars on the landing view, stray dark triangles on roofs, inspection camera does not move, close-ups cut Bootman off, clamp arm on sidewall.
 - Unity on Chris's PC, main d88ca98 (beer pong merged): EditMode 30/30; PlayMode BeerPongSmokeTests 2/2 (full round, records once, replay, abandon; ten shots and buzzer shot) and patrol flow A pass; QA flow-B pause test failed on its own timing (fixed, re-run pending). Known visual issues: Bootman's uniform texture shows grey blotches; throw pose and arc start not at the hand yet.
 - Unity 6000.6.12f1 on Chris's PC, main 59eadcd + asmdef fix: Contracts/Backend assemblies compile with 0 warnings; EditMode 21/21, PlayMode 1/1 (flow A); with no BootmanBackend.json the game uses OfflineBackend + LocalSaveStore.
 - `firebase-starter/functions`: `npm run test:emulators` → 19/19 passed (owner-only reads, all client writes denied, CAS saves/conflicts/replays, malformed saves, idempotent/concurrent spins, single grant claim, nickname rules, opt-in board, rate limit + demo exclusion, hosting 404 for missing wasm/data/js, wasm MIME). Functions emulator loads all 7 functions.
@@ -31,9 +32,13 @@ Unity verification on Chris's PC (Unity 6000.6.12f1, URP 17.6.0, Input System on
 ## Character model
 - Chris's rigged Bootman (Blender first pass, 52 deform bones, 1.85 m) is in `Resources/Characters/Bootman_Rigged.fbx`, imported as Humanoid by `BootmanModelImport`. `RiggedBootman` drives gameplay poses (walk, kneel, reach, carry, pickup) procedurally on the humanoid bones; the primitive figure is only a fallback. Unity import is not yet verified (pending license). Authored walk/kneel/install clips are still needed.
 
+## Tested outside Unity only (dotnet)
+- Core rules: Alex (hire, coaching, own boots, commission, crash hand-off), shop, equipment tiers and real-time upgrades, energy boost, crash timelines (19th customer, fee 15), appeals, rival queue, community donations, daily tally, boredom clock, lot unlock order, Fast Pass grant once, lasting replay protection, save schema 2 upgrade. Rules without UI: shop, equipment, Alex, rival, community, boredom.
+
 ## Placeholder (not final)
 - All 3D art is primitive geometry. Bootman's face/body are a stand-in for the final rigged model. See ASSET_REQUESTS.md.
-- No sound yet. Crash events (every 20th customer) are not ported; those customers behave as ordinary customers for now.
+- Crash scene presentation is narrated only. Generated clamp/car models and procedural tavern are first-pass art. Beer pong sounds are synthesized placeholders; throw is a procedural pose.
+- No sound in the patrol yet. Crash events (every 20th customer) are not ported; those customers behave as ordinary customers for now.
 
 ## Blocked / not started
 - Android/iOS builds: Android/iOS modules not installed on Chris's PC. Web build not yet attempted. Interactive tap/touch input not yet verified by a person (project uses Input System only).
