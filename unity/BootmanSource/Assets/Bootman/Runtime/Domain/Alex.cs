@@ -31,6 +31,10 @@ namespace Bootman.Domain
         public List<int> ExcuseBag = new List<int>(); public int LastExcuse = -1;
         public AlexResult LastResult = new AlexResult();
         public bool ReportOpen; public string Coaching = "";  // "", declined, correct-no, unverified, wrong-yes, stale, handoff
+        public string AssignedLot = "";                       // lot Alex patrols on his own (AlexPatrol); "" = he works beside Bootman
+        public AlexAutopilot Autopilot = new AlexAutopilot();
+        public AlexExperience Experience = new AlexExperience();
+        public bool ExplanationPending;                       // he owes Bootman an excuse for a free removal or discount made alone
         public int Completed => PaidCollections + FreeRemovals;
     }
 
@@ -40,7 +44,7 @@ namespace Bootman.Domain
         public AlexExcuse(AlexKind kind, string line, string reply) { Kind = kind; Line = line; Reply = reply; }
     }
 
-    public struct AlexStock { public int Capacity, Deployed, Ready; }
+    public struct AlexStock { public int Capacity, Deployed, Reserved, Ready; }
     public struct AlexAnswer { public bool Ok, Booted, NeedsHelp, Handoff; public string Reason, SlotId; public AlexHelpKind HelpKind; public AlexResult Result; }
 
     /// <summary>
@@ -48,7 +52,7 @@ namespace Bootman.Domain
     /// Level 3 (the wallet may go negative: he works the debt off), he asks about a car, Bootman answers yes/no, Alex
     /// boots it with his own eight boots, then collects for a 3.5-credit commission and sometimes gives a discount or
     /// a free removal with an excuse. Crash customers and "I want your manager" are handed to Bootman.
-    /// Not ported yet: Alex patrolling another lot on his own (assignedLot/autopilot), which needs the other lots.
+    /// Alex patrolling a lot on his own is in AlexPatrol.
     /// </summary>
     public static class Alex
     {
@@ -91,7 +95,8 @@ namespace Bootman.Domain
         public static AlexStock BootStock(GameState s)
         {
             int deployed = s.Jobs.Count(j => j.Status == JobStatus.Booted && j.AlexBoots) * Rules.BootsPerCar, cap = s.Rookie.Hired ? BootCapacity : 0;
-            return new AlexStock { Capacity = cap, Deployed = deployed, Ready = cap - deployed };
+            int reserved = AlexPatrol.ReservedBoots(s);
+            return new AlexStock { Capacity = cap, Deployed = deployed, Reserved = reserved, Ready = cap - deployed - reserved };
         }
 
         public static int Debt(GameState s) => Math.Max(0, -s.Credits);
@@ -118,7 +123,7 @@ namespace Bootman.Domain
         public static AlexAnswer Ask(GameState s, string id = null)
         {
             var r = s.Rookie;
-            if (!r.Hired || r.Pending.Present || r.ReportOpen) return new AlexAnswer { Reason = "busy" };
+            if (!r.Hired || r.Pending.Present || r.ReportOpen || r.AssignedLot != "") return new AlexAnswer { Reason = "busy" };
             var choices = s.JobsIn().Where(j => j.Status == JobStatus.Parked && !r.Seen.Contains(Key(j)));
             var job = id != null ? choices.FirstOrDefault(j => j.SlotId == id) : choices.FirstOrDefault();
             if (job == null) return new AlexAnswer { Reason = "no-cars" };
@@ -144,7 +149,8 @@ namespace Bootman.Domain
                 r.ReportOpen = true; r.Pending = new AlexPending(); s.Revision++;
                 return new AlexAnswer { Ok = true, SlotId = p.SlotId };
             }
-            if (BootStock(s).Ready < Rules.BootsPerCar) return new AlexAnswer { Reason = "boots" };
+            var stock = BootStock(s);
+            if (stock.Ready + stock.Reserved < Rules.BootsPerCar) return new AlexAnswer { Reason = "boots" };
             if (PatrolEngine.IsReplay(s, operationId) || !PatrolEngine.InstallForAlex(s, p.SlotId, dayKey)) return new AlexAnswer { Reason = "unavailable" };
             p.Stage = AlexStage.Waiting;
             PatrolEngine.Commit(s, operationId);
@@ -160,7 +166,8 @@ namespace Bootman.Domain
         /// <summary>Alex cannot handle a crash: he rings Bootman. Returns the open help request, if any.</summary>
         public static AlexHelp CheckHelp(GameState s)
         {
-            var r = s.Rookie; if (r.Help.Present) return r.Help;
+            var r = s.Rookie; if (AlexPatrol.Assigned(s)) { AlexPatrol.PrepareCustomer(s); return null; }
+            if (r.Help.Present) return r.Help;
             var job = WaitingJob(s);
             if (job == null || !job.Customer.CrashCase) return null;
             r.Help = new AlexHelp { Present = true, SlotId = job.SlotId, Serial = job.Vehicle.Serial, Kind = AlexHelpKind.Crash, Stage = AlexHelpStage.Ringing };
@@ -206,6 +213,7 @@ namespace Bootman.Domain
             var r = s.Rookie; var job = WaitingJob(s);
             if (job == null) return new AlexAnswer { Reason = "unavailable" };
             if (PatrolEngine.IsReplay(s, operationId)) return new AlexAnswer { Reason = "duplicate" };
+            bool alone = AlexPatrol.Assigned(s); if (alone) AlexPatrol.PrepareCustomer(s);
             var help = CheckHelp(s);
             if (help != null) return new AlexAnswer { Ok = true, NeedsHelp = true, SlotId = help.SlotId, HelpKind = help.Kind };
             if (Rival.Targets(s, job.SlotId))
@@ -214,7 +222,7 @@ namespace Bootman.Domain
                 return new AlexAnswer { Ok = true, Handoff = true, SlotId = job.SlotId };
             }
             var c = job.Customer;
-            if (c.Upset && !c.ManagerChecked)
+            if (c.Upset && !c.ManagerChecked && !alone)
             {
                 c.ManagerChecked = true; s.Revision++;
                 if (rng.Next01() < ManagerDemandChance)
@@ -224,7 +232,8 @@ namespace Bootman.Domain
                 }
             }
             PatrolEngine.Greet(s, job.SlotId);
-            var outcome = Outcome(r, rng); string id = job.SlotId; int serial = job.Vehicle.Serial;
+            var outcome = alone ? AlexPatrol.ScheduledOutcome(r, rng) : Outcome(r, rng); string id = job.SlotId;
+            if (alone && outcome.Kind != AlexKind.Full) r.ExplanationPending = true; int serial = job.Vehicle.Serial;
             PatrolEngine.CollectCore(s, job, rng, outcome);
             if (outcome.Kind == AlexKind.Free) r.FreeRemovals++; else { r.PaidCollections++; if (outcome.Kind == AlexKind.Discount) r.Discounts++; }
             r.Gross += outcome.Received; r.CommissionTotal += outcome.Commission; r.Pending = new AlexPending(); r.Coaching = ""; r.ReportOpen = true;
@@ -246,7 +255,7 @@ namespace Bootman.Domain
         internal static string Validate(GameState s)
         {
             var r = s.Rookie;
-            if (r == null || r.Pending == null || r.Help == null || r.Seen == null || r.ExcuseBag == null || r.LastResult == null) return "alex";
+            if (r == null || r.Pending == null || r.Help == null || r.Seen == null || r.ExcuseBag == null || r.LastResult == null || r.Autopilot == null || r.Experience == null) return "alex";
             if ((r.Hired || r.Level3Announced) && !Unlocked(s)) return "alex locked";
             if (r.PaidCollections < 0 || r.Discounts < 0 || r.FreeRemovals < 0 || r.PaidCollections > s.Paid || r.Discounts > r.PaidCollections) return "alex counters";
             if (r.Gross != r.PaidCollections * Rules.Payment - r.Discounts * DiscountAmount || r.CommissionTotal != r.PaidCollections * Commission) return "alex ledger";
@@ -279,6 +288,7 @@ namespace Bootman.Domain
                 if (res.Kind == AlexKind.Full ? res.ExcuseIndex != -1 : !ValidExcuse(res.ExcuseIndex) || Excuses[res.ExcuseIndex].Kind != res.Kind) return "alex result";
             }
             if (r.Completed > 0 && !res.Present || r.ReportOpen && !res.Present && string.IsNullOrEmpty(r.Coaching)) return "alex report";
+            var patrol = AlexPatrol.Validate(s); if (patrol != null) return patrol;
             if (!r.Hired && (h.Present || p.Present || r.ReportOpen || !string.IsNullOrEmpty(r.Coaching) || r.Seen.Count > 0 || r.Completed > 0 || r.ExcuseBag.Count > 0 || r.LastExcuse != -1 || res.Present)) return "alex not hired";
             return null;
         }

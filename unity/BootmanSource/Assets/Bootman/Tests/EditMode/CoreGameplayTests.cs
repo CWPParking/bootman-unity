@@ -938,5 +938,93 @@ namespace Bootman.Tests
             Assert.IsNull(c.CleanupBegin()); Assert.IsNull(PatrolEngine.Validate(s));
             cleanup.Stage = "mess"; cleanup.DueVisit = 0; Assert.IsNotNull(PatrolEngine.Validate(s), "a forged schedule is rejected");
         }
+
+        // ---------------------------------------------------------------- Alex patrolling a lot on his own
+
+        /// <summary>Runs the game clock and Alex's own clock together while Bootman stands still.</summary>
+        static List<AlexPatrolEvent> RunAlex(GameState s, IRandom r, float seconds, Func<bool> until = null)
+        {
+            var all = new List<AlexPatrolEvent>();
+            for (float t = 0; t < seconds && (until == null || !until()); t += .5f)
+            {
+                s.Remaining = Rules.ShiftSeconds; PatrolEngine.Tick(s, .5f, r); all.AddRange(AlexPatrol.Tick(s, .5f, r, "2026-12-08"));
+                Assert.AreEqual(PatrolEngine.ExpectedCredits(s), s.Credits);
+            }
+            return all;
+        }
+
+        [Test]
+        public void AlexRecognitionMatchesTheWebGameHash()
+        {
+            Assert.IsFalse(AlexPatrol.Recognizes("courtyard-01", 12, .2)); Assert.IsFalse(AlexPatrol.Recognizes("front-03", 3, .2));
+            Assert.IsTrue(AlexPatrol.Recognizes("service-17", 250, .2), "0.1889 in the web game"); Assert.IsFalse(AlexPatrol.Recognizes("service-17", 250, .18));
+            Assert.IsTrue(AlexPatrol.Recognizes("market-08", 9999, .62)); Assert.IsFalse(AlexPatrol.Recognizes("market-08", 9999, .61));
+        }
+
+        [Test]
+        public void AlexAloneInspectsBootsWaitsAndCollectsOnHisAssignedLot()
+        {
+            var s = WithAlex(out var r);
+            Assert.AreEqual("not-hired", AlexPatrol.Assign(Veteran(100), "courtyard").Reason); Assert.AreEqual("locked", AlexPatrol.Assign(s, "market").Reason);
+            Assert.AreEqual("not-assigned", AlexPatrol.Stop(s).Reason);
+            Assert.IsTrue(AlexPatrol.Assign(s, "courtyard").Ok); Assert.IsTrue(AlexPatrol.Assign(s, "courtyard").Unchanged); Assert.AreEqual("busy", Alex.Ask(s).Reason);
+            Assert.IsNull(PatrolEngine.Validate(s)); Assert.AreEqual("front", s.Area);
+
+            var events = RunAlex(s, r, 600, () => s.Rookie.Autopilot.Stage == "installing");
+            CollectionAssert.AreEqual(new[] { "inspection-start", "inspected", "installation-start" }, events.Select(e => e.Type).ToArray());
+            string id = events[0].SlotId; Assert.AreEqual("courtyard", Lots.AreaOf(id)); Assert.IsTrue(s.Job(id).Inspected);
+            Assert.AreEqual(2, Alex.BootStock(s).Reserved); Assert.AreEqual(6, Alex.BootStock(s).Ready); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.AreEqual("finish-job", AlexPatrol.Stop(s).Reason); Assert.AreEqual("finish-job", AlexPatrol.Assign(s, "front").Reason);
+
+            events = RunAlex(s, r, 600, () => s.Rookie.Autopilot.Stage == "waiting");
+            Assert.AreEqual("installed", events.Single().Type); var job = s.Job(id);
+            Assert.AreEqual(JobStatus.Booted, job.Status); Assert.IsTrue(job.AlexBoots); Assert.LessOrEqual(job.Wait, AlexPatrol.CallWait, "his drivers call after six seconds");
+            Assert.AreEqual(8, PatrolEngine.Stats(s).Ready, "Bootman's own eight boots are untouched"); Assert.IsNull(PatrolEngine.Validate(s));
+
+            int credits = s.Credits, paid = s.Paid;
+            events = RunAlex(s, r, 600, () => s.Rookie.Completed == 1);
+            CollectionAssert.AreEqual(new[] { "collection-start", "collected" }, events.Where(e => e.SlotId == id).Select(e => e.Type).ToArray());
+            Assert.AreEqual(paid + 1, s.Paid); Assert.GreaterOrEqual(s.Credits - credits, Rules.Payment - Alex.Commission, "7.5 credits less his 3.5 commission (plus any tip)");
+            Assert.AreEqual(AlexKind.Full, s.Rookie.LastResult.Kind); Assert.IsFalse(s.Rookie.ReportOpen, "alone he does not stop to report"); Assert.IsFalse(s.Rookie.Help.Present);
+            Assert.AreEqual(JobStatus.Vacant, job.Status); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void AlexAloneMakesOneFreeAndOneDiscountMistakePerWindowAndExplainsEach()
+        {
+            var s = WithAlex(out var r); AlexPatrol.Assign(s, "courtyard"); var seen = new List<AlexPatrolEvent>(); var kinds = new List<AlexKind>(); int done = 0;
+            for (int guard = 0; guard < 400 && s.Rookie.Experience.Seconds < 300; guard++)
+            {
+                seen.AddRange(RunAlex(s, r, 5));
+                if (s.Rookie.Completed != done) { done = s.Rookie.Completed; kinds.Add(s.Rookie.LastResult.Kind); }
+                if (s.Rookie.ExplanationPending)
+                {
+                    double at = s.Rookie.Experience.Seconds; Assert.IsEmpty(RunAlex(s, r, 5), "he waits until Bootman has heard him out"); Assert.AreEqual(at, s.Rookie.Experience.Seconds);
+                    Assert.IsNull(PatrolEngine.Validate(s)); Assert.IsTrue(AlexPatrol.AcknowledgeExplanation(s));
+                }
+            }
+            Assert.GreaterOrEqual(s.Rookie.Experience.Seconds, 300); Assert.GreaterOrEqual(kinds.Count, 5);
+            Assert.AreEqual(1, s.Rookie.FreeRemovals); Assert.AreEqual(1, s.Rookie.Discounts);
+            Assert.Less(kinds.IndexOf(AlexKind.Free), kinds.IndexOf(AlexKind.Discount), "the free removal comes a third of the way in, the discount two thirds in");
+            Assert.AreEqual(AlexKind.Full, kinds[0]);
+            for (int guard = 0; guard < 2000 && !seen.Any(e => e.Type == "patrol-arrival"); guard++) { seen.AddRange(RunAlex(s, r, 5)); AlexPatrol.AcknowledgeExplanation(s); }
+            Assert.IsTrue(seen.Any(e => e.Type == "patrol-arrival"), "a dry lot gets a new violator");
+            Assert.IsFalse(seen.Any(e => Lots.AreaOf(e.SlotId) != "courtyard")); Assert.IsFalse(s.Rookie.Help.Present);
+            Assert.IsNull(PatrolEngine.Validate(s));
+            AlexPatrol.AcknowledgeExplanation(s); RunAlex(s, r, 600, () => s.Rookie.Autopilot.Stage == "idle" && !s.Rookie.Pending.Present);
+            var stop = AlexPatrol.Stop(s); Assert.IsTrue(stop.Ok, stop.Reason + " " + s.Rookie.Autopilot.Stage + " pending=" + s.Rookie.Pending.Present + " expl=" + s.Rookie.ExplanationPending + " t=" + s.Rookie.Experience.Seconds); Assert.AreEqual("", s.Rookie.AssignedLot); Assert.IsNull(PatrolEngine.Validate(s));
+            s.Rookie.Experience.Window = 3; Assert.IsNotNull(PatrolEngine.Validate(s), "experience he has not earned");
+        }
+
+        [Test]
+        public void AlexPatrolCommandsSaveOnEventsOnly()
+        {
+            var s = WithAlex(out var r); int saves = 0; var c = Commands(s, r, () => saves++);
+            Assert.IsTrue(c.AlexStartPatrol().Ok); Assert.AreEqual("front", c.AlexLot, "he starts where Bootman stands"); Assert.AreEqual(1, saves);
+            Assert.IsNotEmpty(c.AlexPatrolStep(.5f)); Assert.AreEqual(2, saves); Assert.AreEqual("inspecting", c.AlexWork.Stage);
+            Assert.IsEmpty(c.AlexPatrolStep(.5f)); Assert.AreEqual(2, saves, "a quiet frame is not saved");
+            string mine = c.AlexWork.SlotId; Assert.IsNotEmpty(mine);
+            Assert.IsEmpty(c.AlexPatrolStep(60, new[] { mine }), "a car presentation has blocked is left alone"); Assert.AreEqual("inspecting", c.AlexWork.Stage);
+        }
     }
 }
