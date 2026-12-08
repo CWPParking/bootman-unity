@@ -657,6 +657,78 @@ namespace Bootman.Tests
             var s = Started(); s.Boredom = b; Assert.IsNull(PatrolEngine.Validate(s)); s.Boredom.Bag.Add("yawn"); Assert.IsNotNull(PatrolEngine.Validate(s));
         }
 
+        // ------------------------------------------------------------------ commands layer used by the screens
+
+        static PatrolCommands Commands(GameState s, IRandom r, Action save = null, long now = 1_000_000) =>
+            new PatrolCommands(() => s, r, save, () => now, () => "2026-12-08");
+
+        [Test]
+        public void ShopScreenRowsExplainWhatCanBeBoughtAndBuyingSavesOnce()
+        {
+            var s = Veteran(22); int saves = 0, changes = 0; var c = Commands(s, new SystemRandom(1), () => saves++); c.Changed += () => changes++;
+            var rows = c.ShopRows(); Assert.AreEqual(ShopRules.Items.Length, rows.Count);
+            string Why(string id) => rows.First(x => x.Item.Id == id).Reason;
+            Assert.IsNull(Why("shoes")); Assert.AreEqual("credits", Why("toolkit")); Assert.AreEqual("owned", Why("courtyard")); Assert.AreEqual("prerequisite", Why("market")); Assert.IsNull(Why("xs"));
+            Assert.AreEqual(2, rows.First(x => x.Item.Id == "xs").EnergyLeftToday);
+            Assert.AreEqual("credits", c.Buy("toolkit").Reason); Assert.AreEqual(0, saves);
+            Assert.IsTrue(c.Buy("shoes").Ok); Assert.AreEqual(1, saves); Assert.AreEqual(1, changes);
+            Assert.AreEqual("owned", c.ShopRows().First(x => x.Item.Id == "shoes").Reason);
+            Assert.IsTrue(c.Buy("xs", operationId: "tap-1").Ok); Assert.AreEqual("duplicate", c.Buy("xs", operationId: "tap-1").Reason, "a double tap with the same id buys one");
+            Assert.IsTrue(c.Buy("xs").Ok); Assert.AreEqual("daily-limit", c.ShopRows().First(x => x.Item.Id == "xs").Reason);
+            foreach (var row in c.ShopRows()) Assert.AreEqual(row.CanBuy, c.Buy(row.Item.Id).Ok, row.Item.Id + " row and purchase agree");
+            Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void EquipmentAndAlexScreensWorkThroughCommands()
+        {
+            var s = Veteran(100); var r = new SystemRandom(31); long now = 1_000_000; int saves = 0;
+            var c = new PatrolCommands(() => s, r, () => saves++, () => now, () => "2026-12-08");
+            Assert.AreEqual(11, c.EquipmentRows().Count); Assert.AreEqual(3, c.EquipmentRows("alex").Count);
+            Assert.IsTrue(c.BuyEquipment("bootman", "gloves").Ok); Assert.IsTrue(c.UpgradeEquipment("bootman", "gloves").Ok);
+            Assert.AreEqual(0, c.FinishUpgrades().Count); now += 60_000; Assert.AreEqual(1, c.FinishUpgrades().Count);
+            Assert.AreEqual(2, c.EquipmentRows().First(x => x.Id == "gloves").Tier);
+
+            var a = c.Alex; Assert.IsTrue(a.Unlocked); Assert.IsTrue(a.CanHire); Assert.AreEqual(1500, a.HireCost); Assert.IsFalse(a.CanAsk);
+            Assert.IsTrue(c.HireAlex()); Assert.IsFalse(c.HireAlex()); Assert.IsTrue(c.Alex.CanAsk);
+            var legal = s.Jobs.First(j => j.Vehicle.CaseId == "paid").SlotId;
+            Assert.IsTrue(c.AlexAsk(legal).Ok); Assert.IsTrue(c.Alex.WaitingForAnswer); c.AlexAnswer(true);
+            Assert.AreEqual("Hang on, Boss. We do not have a verified violation here.", c.Alex.CoachingText); Assert.IsTrue(c.AlexCloseReport());
+            var bad = Violation(s); Assert.IsTrue(c.AlexAsk(bad).Ok); Assert.IsTrue(c.AlexAnswer(true).Booted);
+            Assert.AreEqual(1, c.BootedToday); Assert.IsFalse(c.Alex.CanCollect); WaitForCall(s, bad, r); Assert.IsTrue(c.Alex.CanCollect);
+            var res = c.AlexCollect();
+            if (res.NeedsHelp) { Assert.IsTrue(c.AlexAcknowledgeHelp()); Assert.IsTrue(c.AlexFinishHelp()); res = c.AlexCollect(); }
+            Assert.IsTrue(res.Result.Present); Assert.IsTrue(c.Alex.ReportOpen); Assert.AreEqual(6 + 2, c.Alex.Boots.Ready);
+            Assert.Greater(saves, 5); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void RivalAndCommunityScenesCanBeDrivenByFrameTime()
+        {
+            var r = new SystemRandom(17); var s = Veteran(49); var c = Commands(s, r);
+            var a = BootOne(s, r); var b = BootOne(s, r); WaitForCall(s, a, r); WaitForCall(s, b, r);
+            Assert.IsNull(c.RivalStep(.1f)); Settle(s, a, r);
+            var first = c.RivalStep(.1f); Assert.IsTrue(first.HasValue); Assert.AreEqual("conspire", first.Value.Stage.Id); Assert.IsTrue(c.RivalActive);
+            Assert.IsFalse(c.RivalContinue(), "only the crying minute can be skipped");
+            float clock = 0; bool cried = false;
+            for (int i = 0; i < 100000 && c.RivalEvent != null; i++)
+            {
+                var f = c.RivalStep(.1f); clock += .1f;
+                if (f.HasValue && f.Value.CanContinue && !cried) { cried = true; Assert.IsTrue(c.RivalContinue()); }
+                Assert.IsNull(PatrolEngine.Validate(s));
+            }
+            Assert.IsNull(c.RivalEvent); Assert.AreEqual(1, s.RivalsCompleted); Assert.Less(clock, Rival.Duration() - 50, "continue skipped most of the minute");
+            if (s.Job(b).Customer.NeedsGreeting) PatrolEngine.Greet(s, b); Assert.IsTrue(PatrolEngine.CanCollect(s, b));
+
+            Assert.IsNull(c.CommunityStep(.1f)); s.Community.NextAt = s.Community.TotalBooted + 1; BootOne(s, r);
+            var req = c.CommunityStep(.1f); Assert.AreEqual("approach", req.Stage); Assert.IsFalse(c.CanDonate);
+            for (int i = 0; i < 100; i++) c.CommunityStep(.1f);
+            Assert.AreEqual("asking", c.CommunityRequest.Stage, "waits for the player"); Assert.IsTrue(c.CanDonate);
+            int credits = s.Credits; Assert.IsTrue(c.Donate(true)); Assert.AreEqual(credits - 40, s.Credits); Assert.AreEqual(40, c.DonatedTotal);
+            for (int i = 0; i < 100 && c.CommunityRequest != null; i++) c.CommunityStep(.1f);
+            Assert.IsNull(c.CommunityRequest); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
         // ------------------------------------------------------------------ replay protection
 
         [Test]
