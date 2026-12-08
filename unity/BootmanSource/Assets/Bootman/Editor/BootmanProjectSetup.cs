@@ -49,6 +49,13 @@ namespace Bootman.EditorTools
 
         public static void Setup(bool openScene)
         {
+            // Unity 6 URP template omits the Test Framework; the Bootman test assemblies need it (UNITY_INCLUDE_TESTS).
+            var manifest = File.ReadAllText("Packages/manifest.json");
+            if (!manifest.Contains("\"com.unity.test-framework\""))
+            {
+                UnityEditor.PackageManager.Client.Add("com.unity.test-framework");
+                Debug.Log("[Bootman] Requested com.unity.test-framework; Unity will re-import before tests run.");
+            }
             Directory.CreateDirectory(Root + "/Scenes");
             Directory.CreateDirectory(Root + "/Resources");
             if (!File.Exists(ThemePath)) File.WriteAllText(ThemePath, "@import url(\"unity-theme://default\");\n");
