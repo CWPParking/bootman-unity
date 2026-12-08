@@ -38,7 +38,7 @@ namespace Bootman.Tests
             yield return null;
 
             var s = d.State;
-            var id = s.Jobs.First(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible).SlotId;
+            var id = s.JobsIn(FrontLot.AreaId).First(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible).SlotId;
             d.TestInspect(id); d.TestInstall(id);
             // Open the tavern as soon as the boots are committed (the install animation may still be running; the
             // pause freezes it too). The first removal call waits only 12 s, shorter than the full animation.
