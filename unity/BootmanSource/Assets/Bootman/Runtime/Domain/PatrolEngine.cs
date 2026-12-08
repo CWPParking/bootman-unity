@@ -37,15 +37,29 @@ namespace Bootman.Domain
 
         public static PatrolStats Stats(GameState s)
         {
-            int booted = s.Jobs.Count(j => j.Status == JobStatus.Booted);
+            // Alex carries his own eight boots; only Bootman's count against the trunk stock.
+            int booted = s.Jobs.Count(j => j.Status == JobStatus.Booted && !j.AlexBoots);
             return new PatrolStats
             {
                 Deployed = booted * Rules.BootsPerCar,
                 Ready = Rules.Capacity - booted * Rules.BootsPerCar,
                 Calls = s.Jobs.Count(j => j.Status == JobStatus.Booted && j.Wait <= 0),
-                Earned = s.Paid * Rules.Payment + s.TipsTotal,
+                Earned = Earned(s),
             };
         }
+
+        /// <summary>Lifetime earnings from parking work (fees, repairs, tips, upgrade tips) net of Alex's discounts and commission.</summary>
+        public static int Earned(GameState s) => s.Paid * Rules.Payment + s.RepairsPaid * (Rules.CrashPayment - Rules.Payment) + s.TipsTotal
+            + EquipmentRules.RewardTotal(s.UpgradeRewards) - s.Rookie.Discounts * Alex.DiscountAmount - s.Rookie.CommissionTotal - Appeals.DiscountTotal(s.Mercy);
+
+        /// <summary>What the wallet must hold: starting credits + verified grants + earnings - everything spent.</summary>
+        public static int ExpectedCredits(GameState s) => Rules.StartingCredits + s.FastPass.Funding + Earned(s)
+            - s.Rookie.InvestCost - ShopRules.Spending(s.Shop) - s.Equipment.Spent;
+
+        public const int OperationMemory = 100;
+
+        /// <summary>True when this caller-supplied operation id was already committed (a retried request).</summary>
+        public static bool IsReplay(GameState s, string operationId) => operationId != null && (operationId == s.LastOperationId || s.RecentOperations.Contains(operationId));
 
         static bool ArrivalTarget(GameState s, string id) => s.Arrival.Active && s.Arrival.SlotId == id;
 
@@ -60,6 +74,7 @@ namespace Bootman.Domain
         public static bool CanInstall(GameState s, string id, out string reason)
         {
             var job = s.Job(id); reason = null;
+            if (s.Rookie.Pending.Present && s.Rookie.Pending.Stage == AlexStage.Question && s.Rookie.Pending.SlotId == id) { reason = "Alex is asking about this vehicle."; return false; }
             if (job == null || job.Status != JobStatus.Parked || ArrivalTarget(s, id)) { reason = "This vehicle is not available."; return false; }
             if (!job.Inspected) { reason = "Inspect the vehicle first."; return false; }
             if (Profile(job)?.Eligible != true) { reason = "No verified violation. Enforcement is disabled for this vehicle."; return false; }
@@ -72,15 +87,40 @@ namespace Bootman.Domain
         {
             if (!CanInstall(s, id, out _)) return false;
             var job = s.Job(id);
-            job.Status = JobStatus.Booted;
-            job.Customer = new Customer();
-            job.Wait = s.Paid == 0 ? Rules.FirstCallWait : Rules.CallWait;
-            s.TrafficWait = 0;
+            job.Worker = ""; job.BootOwner = "";
+            ShopRules.ConsumeEnergyJob(s, SpeedKind.Installation);
+            BootJob(s, job);
             Commit(s, operationId);
             return true;
         }
 
-        static void Commit(GameState s, string op) { s.Revision++; s.LastOperationId = op ?? ("op-" + s.Revision); }
+        static void BootJob(GameState s, Job job)
+        {
+            job.Status = JobStatus.Booted;
+            job.Customer = new Customer();
+            job.Wait = s.Paid == 0 ? Rules.FirstCallWait : Rules.CallWait;
+            s.TrafficWait = 0;
+        }
+
+        /// <summary>Alex boots the car he asked about, using two of his own boots (answerRookie → install, worker 'alex').</summary>
+        internal static bool InstallForAlex(GameState s, string id)
+        {
+            var job = s.Job(id); var p = s.Rookie.Pending;
+            if (!s.Rookie.Hired || !p.Present || p.SlotId != id || p.Stage != AlexStage.Question || job == null || p.Serial != job.Vehicle.Serial) return false;
+            if (job.Status != JobStatus.Parked || !job.Inspected || ArrivalTarget(s, id) || Profile(job)?.Eligible != true) return false;
+            if (Alex.BootStock(s).Ready < Rules.BootsPerCar) return false;
+            job.Worker = Alex.Id; job.BootOwner = Alex.Id;
+            BootJob(s, job);
+            return true;
+        }
+
+        internal static void Commit(GameState s, string op)
+        {
+            s.Revision++; s.LastOperationId = op ?? ("op-" + s.Revision);
+            if (op == null) return;
+            s.RecentOperations.Add(op);
+            if (s.RecentOperations.Count > OperationMemory) s.RecentOperations.RemoveRange(0, s.RecentOperations.Count - OperationMemory);
+        }
 
         static IEnumerable<int> ActiveQuipKeys(GameState s, Func<Customer, int> pick, Job except)
             => s.Jobs.Where(j => j != except && j.Status == JobStatus.Booted && j.Customer.Present).Select(j => pick(j.Customer)).Where(i => i >= 0);
@@ -102,9 +142,9 @@ namespace Bootman.Domain
             var c = new Customer { Present = true, Number = number, Upset = upset, Greeted = !upset };
             if (upset) c.QuipIndex = DrawQuip(s, Dialogue.DriverQuips, x => x.QuipIndex, job, rng);
             else if (!crashTurn) c.PatientQuipIndex = DrawQuip(s, Dialogue.PatientQuips, x => x.PatientQuipIndex, job, rng);
-            // Crash recovery (customer.crashCase, 15-credit repair flow) is not ported yet; crash-turn customers act as
-            // ordinary patient customers without a quip until the crash scene exists. Tracked in DEVELOPMENT_STATUS.md.
-            c.CrashCase = false;
+            c.Detour = number % (Rules.UpsetEvery * 2) == 0;
+            // Customers 19, 39, 59… try to drive off with both boots on and hit the wall (crash.js): 15-credit repair.
+            c.CrashCase = crashTurn; c.CrashStage = crashTurn ? CrashStage.Pending : CrashStage.None;
             job.Customer = c;
         }
 
@@ -146,30 +186,82 @@ namespace Bootman.Domain
             return true;
         }
 
+        /// <summary>The driver tried to leave booted and hit the wall. Presentation calls this when the crash scene starts
+        /// (or immediately after a reload: the incident replays from the committed stage).</summary>
+        public static bool RecordCrash(GameState s, string id) => AdvanceCrash(s, id, CrashStage.Pending, CrashStage.Crashed);
+
+        /// <summary>Bootman has walked over and assessed the damaged boots; the 15-credit repair can now be collected.</summary>
+        public static bool AcknowledgeCrash(GameState s, string id) => AdvanceCrash(s, id, CrashStage.Crashed, CrashStage.Ready);
+
+        static bool AdvanceCrash(GameState s, string id, CrashStage from, CrashStage to)
+        {
+            var job = s.Job(id);
+            if (job == null || job.Worker == Alex.Id || job.Status != JobStatus.Booted || job.Wait > 0 || !job.Customer.Present || !job.Customer.CrashCase || job.Customer.CrashStage != from) return false;
+            job.Customer.CrashStage = to; s.Revision++;
+            return true;
+        }
+
+        public static int RemovalFee(GameState s, string id) { var c = s.Job(id)?.Customer; return c == null || !c.Present ? Rules.Payment : c.CrashCase ? Rules.CrashPayment : Appeals.Fee(c.Appeal); }
+
+        /// <summary>True when Bootman himself can take this payment (Alex's own jobs go through Alex.Collect).</summary>
         public static bool CanCollect(GameState s, string id)
         {
             var job = s.Job(id);
-            return job != null && job.Status == JobStatus.Booted && job.Wait <= 0 && job.Customer.Present && !job.Customer.NeedsGreeting;
+            return job != null && job.Worker != Alex.Id && !(s.Rookie.Help.Present && s.Rookie.Help.SlotId == id) && Collectable(job)
+                && !Rival.Targets(s, id) && !Appeals.Pending(job.Customer);
+        }
+
+        static bool Collectable(Job job) => job.Status == JobStatus.Booted && job.Wait <= 0 && job.Customer.Present && !job.Customer.NeedsGreeting
+            && (!job.Customer.CrashCase || job.Customer.CrashStage == CrashStage.Ready);
+
+        /// <summary>Why Bootman cannot take this payment yet, or null when he can.</summary>
+        public static string CollectBlocker(GameState s, string id)
+        {
+            var job = s.Job(id);
+            if (job == null || job.Status != JobStatus.Booted || job.Wait > 0 || !job.Customer.Present) return "not ready";
+            if (job.Worker == Alex.Id || s.Rookie.Help.Present && s.Rookie.Help.SlotId == id) return "alex";
+            if (job.Customer.NeedsGreeting) return "greeting";
+            if (job.Customer.CrashCase && job.Customer.CrashStage != CrashStage.Ready) return "crash";
+            if (Rival.Targets(s, id)) return "rival";
+            if (Appeals.Pending(job.Customer)) return "appeal";
+            return null;
         }
 
         /// <summary>One atomic payment: fee, both boots back to stock, tip every 10th paid collection.</summary>
         public static bool Collect(GameState s, string id, IRandom rng, string operationId = null)
         {
             if (!CanCollect(s, id)) return false;
-            if (operationId != null && operationId == s.LastOperationId) return false; // duplicate request
-            var job = s.Job(id);
-            int fee = job.Customer.CrashCase ? Rules.CrashPayment : Rules.Payment;
-            int serial = job.Vehicle.Serial;
-            job.Status = JobStatus.Vacant; job.Wait = 0; job.VacantVisits = 1 + Roll(rng, 2); job.Inspected = false;
-            job.Customer = new Customer();
-            s.Credits += fee;
-            s.Paid++;
-            s.Level = Rules.LevelForCollections(s.Paid);
-            int tip = 0;
-            if (s.Paid % Rules.TipEvery == 0) { tip = (1 + Roll(rng, 2)) * 10; s.TipsTotal += tip; s.Credits += tip; }
-            s.LastCollection = new LastCollection { Present = true, SlotId = id, Serial = serial, PaidNumber = s.Paid, Fee = fee, Tip = tip };
+            if (IsReplay(s, operationId)) return false; // duplicate request
+            CollectCore(s, s.Job(id), rng, null);
             Commit(s, operationId);
             return true;
+        }
+
+        /// <summary>Shared payment transaction (collect in engine.js). outcome is Alex's result, or null for Bootman.</summary>
+        internal static void CollectCore(GameState s, Job job, IRandom rng, AlexResult outcome)
+        {
+            bool alex = outcome != null; var c = job.Customer;
+            var relief = !alex && !c.CrashCase && c.Appeal.Present ? c.Appeal.Decision : Relief.None; string appealId = relief != Relief.None ? c.Appeal.Id : "";
+            bool crash = c.CrashCase, free = alex ? outcome.Kind == AlexKind.Free : relief == Relief.Free, receptive = !c.Upset || c.Calmed;
+            int fee = alex ? outcome.Received : crash ? Rules.CrashPayment : Appeals.Fee(c.Appeal), commission = alex ? outcome.Commission : 0;
+            int serial = job.Vehicle.Serial; string id = job.SlotId;
+            if (relief == Relief.Discount) s.Mercy.Discounted++;
+            if (relief == Relief.Free) s.Mercy.Free++;
+            if (crash) s.RepairsPaid++;
+            job.Status = JobStatus.Vacant; job.Wait = 0; job.VacantVisits = 1 + Roll(rng, 2); job.Inspected = false;
+            job.Customer = new Customer(); job.Worker = ""; job.BootOwner = "";
+            s.Credits += fee - commission;
+            int tip = 0;
+            if (!free)
+            {
+                s.Paid++;
+                s.Level = ShopRules.LevelFor(s);
+                if (!alex) ShopRules.ConsumeEnergyJob(s, SpeedKind.Collection);
+                if (s.Paid % Rules.TipEvery == 0) { tip = (1 + Roll(rng, 2)) * 10; s.TipsTotal += tip; s.Credits += tip; }
+            }
+            s.LastCollection = new LastCollection { Present = true, SlotId = id, Serial = serial, PaidNumber = s.Paid, Fee = fee, Tip = tip, Crash = crash, Worker = alex ? Alex.Id : "", Commission = commission, Free = free, Relief = relief, AppealId = appealId };
+            if (!free) s.LastCollection.UpgradeTip = EquipmentRules.AwardUpgradeTips(s, alex, receptive, rng, out s.LastCollection.JokeIndex);
+            if (!free) Rival.OnPaid(s, rng);
         }
 
         // ---------- Arrivals / refill (traffic.js + refillArea) ----------
@@ -187,7 +279,7 @@ namespace Bootman.Domain
         }
 
         static List<SlotDef> EmptyTrafficSlots(GameState s) => FrontLot.Slots
-            .Where(sl => s.Job(sl.Id).Status == JobStatus.Vacant && TrafficChoices(s, sl).Count > 0).ToList();
+            .Where(sl => s.Job(sl.Id).Status == JobStatus.Vacant && !(s.Rookie.Pending.Present && s.Rookie.Pending.SlotId == sl.Id) && TrafficChoices(s, sl).Count > 0).ToList();
 
         public static bool TrafficEligible(GameState s) => s.Started && !s.Arrival.Active && !HasLotWork(s, false) && EmptyTrafficSlots(s).Count > 0;
 
@@ -274,21 +366,40 @@ namespace Bootman.Domain
 
         // ---------- Save validation ----------
 
+        /// <summary>Brings an older save up to the current schema in place. Schema 1 (front-lot prototype) had no shop,
+        /// equipment, Alex or crash data: those start fresh and its money and jobs are kept as they were.</summary>
+        public static bool Upgrade(GameState s)
+        {
+            if (s == null || s.Schema < 1 || s.Schema > Rules.SaveSchema) return false;
+            s.Mercy ??= new MercyState(); s.RivalQueue ??= new List<RivalEvent>(); s.RecentOperations ??= new List<string>();
+            if (s.Schema == 1) { s.RivalsCompleted = Math.Max(0, s.Paid) / Rival.Every; s.RivalQueue.Clear(); } // visits missed by the prototype count as done
+            if (s.Jobs != null) foreach (var j in s.Jobs) if (j?.Customer != null) j.Customer.Appeal ??= new CustomerAppeal();
+            s.Shop ??= new ShopState(); s.Rookie ??= new RookieState(); s.UpgradeRewards ??= new UpgradeRewards(); s.FastPass ??= new FastPassState();
+            if (s.Equipment == null || s.Equipment.Entries == null || s.Equipment.Entries.Count == 0) s.Equipment = EquipmentRules.Fresh();
+            if (s.Jobs != null) foreach (var j in s.Jobs) if (j != null) { j.Worker ??= ""; j.BootOwner ??= ""; }
+            s.Schema = Rules.SaveSchema;
+            return true;
+        }
+
         /// <summary>Rejects malformed or tampered saves instead of half-loading them. Returns null when valid, otherwise the reason.</summary>
         public static string Validate(GameState s)
         {
             if (s == null) return "missing";
-            if (s.Schema != Rules.SaveSchema) return "schema";
+            if (!Upgrade(s)) return "schema";
             if (s.Area != FrontLot.AreaId) return "area";
             if (s.Jobs == null || s.Jobs.Count != FrontLot.Slots.Count) return "jobs";
             if (s.Paid < 0 || s.TipsTotal < 0 || s.Inspections < 0 || s.NextCustomer < 1) return "counters";
-            if (s.Level != Rules.LevelForCollections(s.Paid)) return "level";
-            // Until the shop/Alex economy is ported the wallet is fully derived from paid work; any mismatch is tampering.
-            if (s.Credits != Rules.StartingCredits + s.Paid * Rules.Payment + s.TipsTotal) return "ledger";
+            if (s.Level != ShopRules.LevelFor(s)) return "level";
+            if (s.RepairsPaid < 0 || s.RepairsPaid > s.Paid || s.RepairsPaid > s.NextCustomer / Rules.CrashEvery) return "repairs";
+            if (s.RecentOperations.Count > OperationMemory || s.RecentOperations.Any(o => o == null)) return "operations";
+            var part = ShopRules.Validate(s) ?? Alex.Validate(s) ?? EquipmentRules.Validate(s) ?? Appeals.Validate(s) ?? Rival.Validate(s);
+            if (part != null) return part;
+            // The wallet is fully derived from recorded work, grants and purchases; any mismatch is tampering.
+            if (s.Credits != ExpectedCredits(s)) return "ledger";
             if (s.TipsTotal > (s.Paid / Rules.TipEvery) * 20 || s.TipsTotal < (s.Paid / Rules.TipEvery) * 10) return "tips";
             if (!(s.Remaining >= 0 && s.Remaining <= Rules.ShiftSeconds)) return "remaining";
             if (!(s.TrafficWait >= 0 && s.TrafficWait <= Rules.ArrivalWait)) return "traffic";
-            var serials = new HashSet<int>(); int booted = 0;
+            var serials = new HashSet<int>(); int booted = 0, alexBooted = 0; var customers = new HashSet<int>();
             foreach (var slot in FrontLot.Slots)
             {
                 var j = s.Jobs.FirstOrDefault(x => x.SlotId == slot.Id);
@@ -300,14 +411,22 @@ namespace Bootman.Domain
                 if (!Enum.IsDefined(typeof(JobStatus), j.Status)) return "status";
                 if (j.Status == JobStatus.Booted)
                 {
-                    booted++;
+                    if (j.AlexBoots) alexBooted++; else booted++;
+                    if (j.Worker == Alex.Id && !(s.Rookie.Pending.Present && s.Rookie.Pending.SlotId == j.SlotId)) return "alex job";
+                    var cu = j.Customer;
+                    if (cu.Present && (cu.CrashCase ? cu.CrashStage == CrashStage.None || cu.Number % Rules.CrashEvery != Rules.CrashEvery - 1 : cu.CrashStage != CrashStage.None)) return "crash";
+                    if (cu.Present && (cu.Number < 1 || cu.Number >= s.NextCustomer || !customers.Add(cu.Number) || cu.Upset != (cu.Number % Rules.UpsetEvery == 0))) return "customer";
+                    if (cu.Present && !cu.Upset && !cu.Greeted) return "customer";
+                    // A due call with nobody there could never be collected: its two boots would be stuck forever.
+                    if (j.Wait <= 0 && !cu.Present) return "missing customer";
                     if (!j.Inspected || Cases.Get(j.Vehicle.CaseId).Eligible != true) return "booted without violation";
                     if (!(j.Wait >= 0 && j.Wait <= Rules.CallWait)) return "wait";
                     if (j.Wait > 0 && j.Customer.Present) return "early customer";
                 }
-                else if (j.Customer.Present || j.Wait != 0) return "stray customer";
+                else if (j.Customer.Present || j.Wait != 0 || !string.IsNullOrEmpty(j.Worker) || !string.IsNullOrEmpty(j.BootOwner)) return "stray customer";
             }
             if (booted * Rules.BootsPerCar > Rules.Capacity) return "boot stock";
+            if (alexBooted * Rules.BootsPerCar > (s.Rookie.Hired ? Alex.BootCapacity : 0)) return "alex boot stock";
             if (s.Arrival == null) return "arrival";
             if (s.Arrival.Active)
             {

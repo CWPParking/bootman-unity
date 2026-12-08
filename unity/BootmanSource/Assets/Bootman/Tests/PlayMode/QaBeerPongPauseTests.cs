@@ -40,7 +40,9 @@ namespace Bootman.Tests
             var s = d.State;
             var id = s.Jobs.First(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible).SlotId;
             d.TestInspect(id); d.TestInstall(id);
-            yield return WaitReal(() => s.Job(id).Status == JobStatus.Booted && !d.Busy, 40);
+            // Open the tavern as soon as the boots are committed (the install animation may still be running; the
+            // pause freezes it too). The first removal call waits only 12 s, shorter than the full animation.
+            yield return WaitReal(() => s.Job(id).Status == JobStatus.Booted, 40);
             Assert.Greater(s.Job(id).Wait, 0f, "removal call still counting down when we leave for the tavern");
 
             string before = JsonUtility.ToJson(s);
@@ -61,10 +63,10 @@ namespace Bootman.Tests
             pong.TestReplay();
             Assert.IsTrue(pong.TestAimCup(1)); Assert.IsTrue(pong.TestThrow());
             pong.TestExit();
+            Assert.AreEqual(before, JsonUtility.ToJson(s), "nothing changed on the way out"); // compared before the patrol ticks again
             yield return null; yield return null;
             Assert.IsNull(d.BeerPong, "tavern closed");
             Assert.AreEqual(1f, Time.timeScale, "patrol running again");
-            Assert.AreEqual(before, JsonUtility.ToJson(s), "nothing changed on the way out");
 
             float wait = s.Job(id).Wait, remaining = s.Remaining;
             yield return new WaitForSeconds(2f);

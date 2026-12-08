@@ -1,0 +1,646 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Bootman.Domain;
+using NUnit.Framework;
+
+namespace Bootman.Tests
+{
+    /// <summary>Crash events, shop/progression, equipment upgrades and Alex (engine-free rules).</summary>
+    public class CoreGameplayTests
+    {
+        const long Minute = 60_000, Day = 24 * 60 * Minute;
+
+        /// <summary>Returns scripted values first, then a fixed fallback.</summary>
+        sealed class Scripted : IRandom
+        {
+            readonly Queue<double> _q = new Queue<double>(); readonly double _rest;
+            public Scripted(double rest, params double[] first) { _rest = rest; foreach (var v in first) _q.Enqueue(v); }
+            public double Next01() => _q.Count > 0 ? _q.Dequeue() : _rest;
+        }
+
+        static GameState Started() { var s = PatrolEngine.Fresh(); PatrolEngine.StartShift(s); return s; }
+
+        /// <summary>A save with this many ordinary paid collections behind it (tips at the minimum).</summary>
+        static GameState Veteran(int paid)
+        {
+            var s = Started();
+            s.Paid = paid; s.NextCustomer = paid + 1; s.TipsTotal = paid / Rules.TipEvery * 10; s.RepairsPaid = paid / Rules.CrashEvery;
+            s.RivalsCompleted = paid / Rival.Every; s.Level = Rules.LevelForCollections(paid); s.Credits = PatrolEngine.ExpectedCredits(s);
+            Assert.IsNull(PatrolEngine.Validate(s));
+            return s;
+        }
+
+        static string Violation(GameState s) => s.Jobs.First(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible).SlotId;
+
+        static void WaitForCall(GameState s, string id, IRandom r)
+        {
+            for (int i = 0; i < 400 && s.Job(id).Wait > 0; i++) { if (s.Remaining <= 0) PatrolEngine.StartShift(s); PatrolEngine.Tick(s, 1, r); }
+            Assert.AreEqual(0, s.Job(id).Wait); Assert.IsTrue(s.Job(id).Customer.Present);
+        }
+
+        /// <summary>Bootman settles whatever the customer needs (greeting, crash scene) and takes the payment.</summary>
+        static void Settle(GameState s, string id, IRandom r)
+        {
+            var c = s.Job(id).Customer;
+            if (c.NeedsGreeting) Assert.IsTrue(PatrolEngine.Greet(s, id));
+            if (c.CrashCase) { Assert.IsTrue(PatrolEngine.RecordCrash(s, id)); Assert.IsTrue(PatrolEngine.AcknowledgeCrash(s, id)); }
+            Assert.IsTrue(PatrolEngine.Collect(s, id, r), "collect " + id);
+        }
+
+        /// <summary>Waits for the next violation to show up (a patrol round early on, an arriving car later).</summary>
+        static string NextViolation(GameState s, IRandom r)
+        {
+            for (int i = 0; i < 2000 && !s.Jobs.Any(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible); i++)
+            {
+                if (s.Remaining <= 0) PatrolEngine.StartShift(s);
+                if (PatrolEngine.CanStartPatrolRound(s)) PatrolEngine.NextPatrolRound(s, r); else PatrolEngine.Tick(s, 1, r);
+            }
+            return Violation(s);
+        }
+
+        static string BootOne(GameState s, IRandom r)
+        {
+            var id = NextViolation(s, r); Assert.IsTrue(PatrolEngine.Inspect(s, id)); Assert.IsTrue(PatrolEngine.Install(s, id)); return id;
+        }
+
+        /// <summary>Plays honest patrol work until the target number of paid collections, validating the save throughout.</summary>
+        static void PlayUntilPaid(GameState s, int target, IRandom r)
+        {
+            for (int guard = 0; s.Paid < target && guard < 200000; guard++)
+            {
+                if (s.Remaining <= 0) PatrolEngine.StartShift(s);
+                foreach (var j in s.Jobs.Where(j => j.Status == JobStatus.Parked && !j.Inspected).ToList()) PatrolEngine.Inspect(s, j.SlotId);
+                foreach (var j in s.Jobs.Where(j => j.Status == JobStatus.Parked).ToList())
+                    if (s.Paid + s.Jobs.Count(x => x.Status == JobStatus.Booted) < target) PatrolEngine.Install(s, j.SlotId); // leave no job half done at the target
+                foreach (var j in s.Jobs.Where(j => j.Status == JobStatus.Booted && j.Wait <= 0).ToList()) if (s.Paid < target) Settle(s, j.SlotId, r);
+                var st = PatrolEngine.Stats(s);
+                Assert.GreaterOrEqual(st.Ready, 0); Assert.AreEqual(Rules.Capacity, st.Ready + st.Deployed);
+                Assert.IsNull(PatrolEngine.Validate(s), "save stays valid at paid " + s.Paid);
+                if (PatrolEngine.CanStartPatrolRound(s)) PatrolEngine.NextPatrolRound(s, r); else PatrolEngine.Tick(s, 1, r);
+            }
+            Assert.AreEqual(target, s.Paid);
+        }
+
+        // ------------------------------------------------------------------ crash events
+
+        [Test]
+        public void NineteenthCustomerCrashesAndPaysFifteenAfterTheScene()
+        {
+            var r = new SystemRandom(7); var s = Veteran(18);
+            var id = BootOne(s, r); WaitForCall(s, id, r);
+            var c = s.Job(id).Customer;
+            Assert.AreEqual(19, c.Number); Assert.IsTrue(c.CrashCase); Assert.AreEqual(CrashStage.Pending, c.CrashStage);
+            Assert.AreEqual(-1, c.PatientQuipIndex, "crash customers have no patient remark");
+            Assert.AreEqual(Rules.CrashPayment, PatrolEngine.RemovalFee(s, id));
+            Assert.IsFalse(PatrolEngine.CanCollect(s, id), "no payment before the crash is assessed");
+            Assert.IsFalse(PatrolEngine.AcknowledgeCrash(s, id), "stages cannot be skipped");
+            Assert.IsTrue(PatrolEngine.RecordCrash(s, id)); Assert.IsFalse(PatrolEngine.RecordCrash(s, id));
+            Assert.IsFalse(PatrolEngine.Collect(s, id, r));
+            Assert.IsNull(PatrolEngine.Validate(s), "a reload mid-scene keeps the committed stage");
+            Assert.IsTrue(PatrolEngine.AcknowledgeCrash(s, id));
+            int credits = s.Credits, ready = PatrolEngine.Stats(s).Ready;
+            Assert.IsTrue(PatrolEngine.Collect(s, id, r));
+            Assert.AreEqual(credits + 150, s.Credits, "15 credits for repair and removal");
+            Assert.AreEqual(ready + 2, PatrolEngine.Stats(s).Ready, "both damaged boots come back");
+            Assert.AreEqual(1, s.RepairsPaid); Assert.IsTrue(s.LastCollection.Crash); Assert.AreEqual(150, s.LastCollection.Fee);
+            Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void OrdinaryCustomersAreNeverCrashCasesAndEveryTenthDetours()
+        {
+            var r = new SystemRandom(3); var s = Started();
+            PlayUntilPaid(s, 9, r);
+            var id = BootOne(s, r); WaitForCall(s, id, r);
+            var c = s.Job(id).Customer;
+            Assert.AreEqual(10, c.Number); Assert.IsTrue(c.Upset); Assert.IsTrue(c.Detour); Assert.IsFalse(c.CrashCase);
+            Assert.IsFalse(PatrolEngine.RecordCrash(s, id));
+        }
+
+        [Test]
+        public void HonestPlayToLevelThreeKeepsEveryInvariant()
+        {
+            var r = new SystemRandom(11); var s = Started();
+            PlayUntilPaid(s, 20, r); Assert.AreEqual(2, s.Level);
+            PlayUntilPaid(s, 100, r); Assert.AreEqual(3, s.Level);
+            Assert.AreEqual(5, s.RepairsPaid, "customers 19, 39, 59, 79 and 99 crashed");
+            Assert.AreEqual(300 + 100 * 75 + 5 * 75 + s.TipsTotal, s.Credits);
+            Assert.AreEqual(s.Credits - 300, PatrolEngine.Stats(s).Earned);
+        }
+
+        [Test]
+        public void CrashTimelinesMatchSource()
+        {
+            Assert.AreEqual(10.15f, CrashTimelines.IncidentDuration(), 1e-4f);
+            Assert.AreEqual(5.2f, CrashTimelines.IncidentDuration(true), 1e-4f, "after a reload the drive and impact are skipped");
+            Assert.AreEqual(20.1f, CrashTimelines.RecoveryDuration(), 1e-4f);
+            Assert.AreEqual(1f, CrashTimelines.ApproachSeconds(2)); Assert.AreEqual(6f, CrashTimelines.ApproachSeconds(100));
+            Assert.IsFalse(CrashTimelines.Incident(1f).Impacted); Assert.IsTrue(CrashTimelines.Incident(3.4f).Impacted);
+            Assert.IsTrue(CrashTimelines.Incident(0, true).Impacted);
+            var end = CrashTimelines.Incident(99); Assert.IsTrue(end.Complete); Assert.AreEqual("ready", end.Stage);
+            int last = 0;
+            for (float t = 0; t <= 21; t += .05f)
+            {
+                var f = CrashTimelines.Recovery(t);
+                Assert.GreaterOrEqual(f.Recovered, last, "boots are never un-recovered"); last = f.Recovered;
+                Assert.AreEqual(f.Recovered, (f.Front ? 0 : 1) + (f.Rear ? 0 : 1));
+                if (f.FrontWheelOff > 0) Assert.AreEqual(1f, f.FrontLift, 1e-4f, "the wheel only comes off while the car is fully jacked up");
+                if (f.RearWheelOff > 0) Assert.AreEqual(1f, f.RearLift, 1e-4f);
+            }
+            Assert.AreEqual(2, last); Assert.IsTrue(CrashTimelines.Recovery(float.NaN).Front);
+        }
+
+        // ------------------------------------------------------------------ shop and progression
+
+        [Test]
+        public void ShopPricesOwnershipAndReplayProtection()
+        {
+            var s = Started();
+            Assert.AreEqual("credits", ShopRules.Purchase(s, "shoes", 0).Reason, "30 starting credits do not buy 150-credit shoes");
+            Assert.AreEqual(300, s.Credits);
+            s = Veteran(60); int before = s.Credits;
+            Assert.IsTrue(ShopRules.Purchase(s, "shoes", 0, operationId: "buy-1").Ok);
+            Assert.AreEqual(before - 1500, s.Credits);
+            Assert.AreEqual("duplicate", ShopRules.Purchase(s, "toolkit", 0, operationId: "buy-1").Reason, "a retried request never charges twice");
+            Assert.AreEqual("owned", ShopRules.Purchase(s, "shoes", 0).Reason);
+            Assert.AreEqual(before - 1500, s.Credits);
+            Assert.AreEqual(1.1, ShopRules.Speed(s).WalkSpeed, 1e-9); Assert.AreEqual(1.0, ShopRules.Speed(s).WorkSpeed, 1e-9);
+            Assert.IsTrue(ShopRules.Purchase(s, "toolkit", 0).Ok);
+            Assert.AreEqual(1.15, ShopRules.Speed(s, SpeedKind.Installation).WorkSpeed, 1e-9);
+            Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.AreEqual("unavailable", ShopRules.Purchase(s, "free-money", 0).Reason);
+        }
+
+        [Test]
+        public void LotsUnlockInOrder()
+        {
+            var s = Veteran(9); s.Credits += 0;
+            Assert.IsTrue(ShopRules.LotUnlocked(s, "front")); Assert.IsFalse(ShopRules.LotUnlocked(s, "courtyard"));
+            Assert.AreEqual("collections", ShopRules.Purchase(s, "courtyard", 0).Reason);
+            Assert.AreEqual("prerequisite", ShopRules.Purchase(s, "service", 0).Reason);
+            s = Veteran(10);
+            Assert.IsTrue(ShopRules.LotUnlocked(s, "courtyard"), "courtyard is free after 10 paid collections");
+            Assert.IsFalse(PatrolEngine.CanStartPatrolRound(s));
+            Assert.AreEqual("credits", ShopRules.Purchase(s, "service", 0).Reason);
+            s = Veteran(19);
+            Assert.IsTrue(ShopRules.Purchase(s, "service", 0).Ok); Assert.IsTrue(ShopRules.LotUnlocked(s, "service"));
+            Assert.AreEqual("level", ShopRules.Purchase(s, "market", 0).Reason, "the market lot needs Level 2");
+            s = Veteran(70);
+            Assert.AreEqual("prerequisite", ShopRules.Purchase(s, "market", 0).Reason);
+            Assert.IsTrue(ShopRules.Purchase(s, "service", 0).Ok); Assert.IsTrue(ShopRules.Purchase(s, "market", 0).Ok);
+            Assert.IsTrue(ShopRules.LotUnlocked(s, "market")); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.IsFalse(ShopRules.LotUnlocked(s, "moon-base"));
+            Assert.AreEqual("lot", ShopRules.Purchase(Veteran(5), "flowers", 0, "courtyard").Reason);
+            Assert.IsTrue(ShopRules.Purchase(s, "flowers", 0, "courtyard").Ok); Assert.AreEqual("owned", ShopRules.Purchase(s, "flowers", 0, "courtyard").Reason);
+            Assert.IsTrue(ShopRules.Purchase(s, "flowers", 0, "front").Ok, "scenery is bought per lot");
+            Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void UniformStaysNavyUnlessTheCosmeticIsOwned()
+        {
+            var s = Veteran(40);
+            Assert.AreEqual("navy", s.Shop.Uniform); Assert.IsFalse(ShopRules.EquipUniform(s, "burgundy"));
+            Assert.IsTrue(ShopRules.Purchase(s, "uniform", 0).Ok); Assert.AreEqual("forest", s.Shop.Uniform);
+            Assert.IsTrue(ShopRules.EquipUniform(s, "navy")); Assert.IsFalse(ShopRules.EquipUniform(s, "pink"));
+            Assert.IsFalse(ShopRules.EquipDecal(s, true)); Assert.IsTrue(ShopRules.Purchase(s, "decal", 0).Ok);
+            Assert.IsTrue(ShopRules.EquipDecal(s, true, "green")); Assert.AreEqual("green", s.Shop.DecalColor);
+            Assert.IsNull(PatrolEngine.Validate(s));
+            s.Shop.Owned.Remove("uniform"); s.Shop.Uniform = "burgundy"; s.Credits += 750;
+            Assert.IsNotNull(PatrolEngine.Validate(s), "an unowned shirt colour is rejected");
+        }
+
+        [Test]
+        public void EnergyBoostIsLimitedAndUsedUpByJobs()
+        {
+            var r = new SystemRandom(5); var s = Veteran(30); long now = 1_000_000;
+            Assert.IsTrue(ShopRules.Purchase(s, "xs", now).Ok); Assert.IsTrue(ShopRules.Purchase(s, "xs", now + Minute).Ok);
+            var third = ShopRules.Purchase(s, "xs", now + 2 * Minute);
+            Assert.AreEqual("daily-limit", third.Reason); Assert.AreEqual(now + Day, third.NextAt);
+            Assert.AreEqual("daily-limit", ShopRules.Purchase(s, "xs", 0).Reason, "winding the clock back does not reset the limit");
+            Assert.AreEqual(10, s.Shop.Energy.BootsRemaining); Assert.AreEqual(10, s.Shop.Energy.CollectionsRemaining);
+            Assert.AreEqual(2.0, ShopRules.Speed(s).WalkSpeed, 1e-9); Assert.AreEqual(2.0, ShopRules.Speed(s, SpeedKind.Installation).WorkSpeed, 1e-9);
+            Assert.AreEqual(1.0, ShopRules.Speed(s, SpeedKind.Patrol).WorkSpeed, 1e-9);
+            var id = BootOne(s, r); Assert.AreEqual(9, s.Shop.Energy.BootsRemaining);
+            WaitForCall(s, id, r); Settle(s, id, r); Assert.AreEqual(9, s.Shop.Energy.CollectionsRemaining);
+            Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.IsTrue(ShopRules.Purchase(s, "xs", now + Day + Minute).Ok, "available again a day after the first");
+            s.Shop.Energy.BootsRemaining = 99; Assert.IsNotNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void EnergyIntroIsOfferedOnceAfterFifteenCollections()
+        {
+            var s = Veteran(14); Assert.IsFalse(ShopRules.OpenEnergyIntro(s));
+            s = Veteran(15); Assert.IsFalse(ShopRules.ResolveEnergyIntro(s, true, 5)); Assert.IsTrue(ShopRules.OpenEnergyIntro(s));
+            int credits = s.Credits; Assert.IsTrue(ShopRules.ResolveEnergyIntro(s, true, 5));
+            Assert.AreEqual(credits - 150, s.Credits); Assert.AreEqual("purchased", s.Shop.EnergyIntro);
+            Assert.IsFalse(ShopRules.OpenEnergyIntro(s)); Assert.IsNull(PatrolEngine.Validate(s));
+            s = Veteran(15); ShopRules.OpenEnergyIntro(s); Assert.IsTrue(ShopRules.ResolveEnergyIntro(s, false, 5));
+            Assert.AreEqual("declined", s.Shop.EnergyIntro); Assert.AreEqual(0, s.Shop.Energy.Purchases.Count);
+        }
+
+        // ------------------------------------------------------------------ equipment
+
+        [Test]
+        public void EquipmentUpgradesCostMoreTakeRealTimeAndAreCappedByLevel()
+        {
+            Assert.IsTrue(EquipmentRules.UpgradeQuote("shoes", 2, out var q2)); Assert.AreEqual(1500, q2.Price); Assert.AreEqual(Minute, q2.DurationMs);
+            Assert.IsTrue(EquipmentRules.UpgradeQuote("shoes", 3, out var q3)); Assert.AreEqual(3000, q3.Price); Assert.AreEqual(3 * Minute, q3.DurationMs);
+            Assert.IsFalse(EquipmentRules.UpgradeQuote("shoes", 1, out _)); Assert.IsFalse(EquipmentRules.UpgradeQuote("shoes", 101, out _));
+
+            var s = Veteran(19); long now = 5_000_000;
+            Assert.AreEqual("not-owned", EquipmentRules.StartUpgrade(s, "bootman", "shoes", now).Reason);
+            Assert.IsTrue(EquipmentRules.Purchase(s, "bootman", "shoes", now).Ok); Assert.Contains("shoes", s.Shop.Owned);
+            Assert.AreEqual("level", EquipmentRules.StartUpgrade(s, "bootman", "shoes", now).Reason, "Level 1 allows tier 1 only");
+
+            s = Veteran(100); Assert.IsTrue(EquipmentRules.Purchase(s, "bootman", "shoes", now).Ok);
+            int credits = s.Credits; var up = EquipmentRules.StartUpgrade(s, "bootman", "shoes", now, "up-1");
+            Assert.IsTrue(up.Ok); Assert.AreEqual(credits - 1500, s.Credits); Assert.AreEqual(now + Minute, up.ReadyAt);
+            Assert.AreEqual("duplicate", EquipmentRules.StartUpgrade(s, "bootman", "shoes", now, "up-1").Reason);
+            Assert.AreEqual("upgrading", EquipmentRules.StartUpgrade(s, "bootman", "shoes", now).Reason);
+            Assert.AreEqual(1, EquipmentRules.Tier(s, "bootman", "shoes"), "paid, but not finished yet");
+            Assert.AreEqual(.5, EquipmentRules.Status(s, "bootman", "shoes", now + Minute / 2).Progress, .02);
+            Assert.AreEqual(0, EquipmentRules.FinishUpgrades(s, now + Minute - 1).Count);
+            Assert.AreEqual(0, EquipmentRules.FinishUpgrades(s, 0).Count, "a clock set backwards is ignored");
+            Assert.AreEqual(1, EquipmentRules.Status(s, "bootman", "shoes", 0).RemainingMs, "and does not add waiting time");
+            Assert.IsNull(PatrolEngine.Validate(s), "a save with an upgrade in progress is valid");
+            var done = EquipmentRules.FinishUpgrades(s, now + Minute);
+            Assert.AreEqual(1, done.Count); Assert.AreEqual(2, EquipmentRules.Tier(s, "bootman", "shoes"));
+            Assert.AreEqual(1.1 * 1.05, ShopRules.Speed(s).WalkSpeed, 1e-9);
+            Assert.IsTrue(EquipmentRules.StartUpgrade(s, "bootman", "shoes", now + Minute).Ok);
+            EquipmentRules.FinishUpgrades(s, now + 10 * Minute); Assert.AreEqual(3, EquipmentRules.Tier(s, "bootman", "shoes"));
+            Assert.AreEqual("level", EquipmentRules.StartUpgrade(s, "bootman", "shoes", now + 10 * Minute).Reason, "Level 3 caps tiers at 3");
+            Assert.AreEqual(1500 + 3000, s.Equipment.Spent); Assert.IsNull(PatrolEngine.Validate(s));
+
+            s.Equipment.Entry("bootman", "shoes").Tier = 2; Assert.IsNotNull(PatrolEngine.Validate(s), "edited tiers break the spending ledger");
+            s = Veteran(100); s.Equipment.Entry("bootman", "gloves").Tier = 1; Assert.IsNotNull(PatrolEngine.Validate(s), "free equipment is rejected");
+            Assert.AreEqual("hire", EquipmentRules.Purchase(Veteran(100), "alex", "training", now).Reason);
+            Assert.AreEqual("unavailable", EquipmentRules.Purchase(Veteran(100), "bootman", "training", now).Reason);
+        }
+
+        [Test]
+        public void EquipmentEffectsFollowSourceNumbers()
+        {
+            var s = Veteran(100); var fx = EquipmentRules.Effects(s);
+            Assert.AreEqual(0, fx.CalmChance); Assert.AreEqual(.20, fx.Recognition, 1e-9); Assert.AreEqual(30, fx.CallReminderSeconds, 1e-9); Assert.AreEqual(1, fx.WorkMultiplier, 1e-9);
+            foreach (var id in new[] { "handbook", "jokes", "gloves", "radio", "trunkrack", "bobblehead" }) Assert.IsTrue(EquipmentRules.Purchase(s, "bootman", id, 0).Ok, id);
+            fx = EquipmentRules.Effects(s);
+            Assert.AreEqual(.03, fx.CalmChance, 1e-9); Assert.AreEqual(.025, fx.JokeTipChance, 1e-9); Assert.AreEqual(.015, fx.LuckTipChance, 1e-9);
+            Assert.AreEqual(1.03, fx.WorkMultiplier, 1e-9); Assert.AreEqual(1.05, fx.VanSpeed, 1e-9); Assert.AreEqual(30 / 1.05, fx.CallReminderSeconds, 1e-9);
+            Assert.AreEqual(1.03, ShopRules.Speed(s, SpeedKind.Collection).WorkSpeed, 1e-9);
+            Assert.AreEqual(1000 + 750 + 1250 + 1000 + 1500 + 750, s.Equipment.Spent); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void JokeBookAndBobbleheadTipsAreRecordedInTheLedger()
+        {
+            var s = Veteran(40); var plain = new SystemRandom(2);
+            Assert.IsTrue(EquipmentRules.Purchase(s, "bootman", "jokes", 0).Ok); Assert.IsTrue(EquipmentRules.Purchase(s, "bootman", "bobblehead", 0).Ok);
+            var id = BootOne(s, plain); WaitForCall(s, id, plain);
+            Assert.IsFalse(s.Job(id).Customer.Upset); int credits = s.Credits;
+            // rolls: vacant visits, joke tip (wins), lucky tip (wins)
+            Assert.IsTrue(PatrolEngine.Collect(s, id, new Scripted(0, .5, 0, 0)));
+            Assert.AreEqual(credits + 75 + 20, s.Credits); Assert.AreEqual(20, s.LastCollection.UpgradeTip); Assert.AreEqual(0, s.LastCollection.JokeIndex);
+            Assert.AreEqual(1, s.UpgradeRewards.JokeTips); Assert.AreEqual(1, s.UpgradeRewards.LuckyTips); Assert.IsNull(PatrolEngine.Validate(s));
+            id = BootOne(s, plain); WaitForCall(s, id, plain); credits = s.Credits;
+            Assert.IsTrue(PatrolEngine.Collect(s, id, new Scripted(.99)));
+            Assert.AreEqual(credits + 75, s.Credits, "no luck, no bonus"); Assert.AreEqual(1, s.LastCollection.JokeIndex, "he still tells the next joke");
+            s.UpgradeRewards.JokeTips = 30; s.Credits += 290; Assert.IsNull(PatrolEngine.Validate(s)); // consistent ledger within bounds
+            s.UpgradeRewards.JokeTips = 999; Assert.IsNotNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void HandbookCanCalmAnUpsetCustomerOnce()
+        {
+            var r = new SystemRandom(9); var s = Veteran(44);
+            var id = BootOne(s, r); WaitForCall(s, id, r);
+            Assert.IsTrue(s.Job(id).Customer.Upset);
+            Assert.IsFalse(EquipmentRules.TryCalmCustomer(s, id, new Scripted(0)), "no handbook, no roll");
+            Assert.IsFalse(s.Job(id).Customer.CalmChecked);
+            Assert.IsTrue(EquipmentRules.Purchase(s, "bootman", "handbook", 0).Ok);
+            Assert.IsFalse(EquipmentRules.TryCalmCustomer(s, id, new Scripted(.5)), "3% chance missed");
+            Assert.IsFalse(EquipmentRules.TryCalmCustomer(s, id, new Scripted(0)), "only one roll per customer");
+            Assert.IsTrue(s.Job(id).Customer.NeedsGreeting);
+            Settle(s, id, r);
+            PlayUntilPaid(s, 49, r);
+            id = BootOne(s, r); WaitForCall(s, id, r);
+            Assert.IsTrue(EquipmentRules.TryCalmCustomer(s, id, new Scripted(0)));
+            Assert.IsFalse(s.Job(id).Customer.NeedsGreeting); Assert.IsTrue(PatrolEngine.CanCollect(s, id)); Assert.AreEqual(1, s.UpgradeRewards.Calmed);
+        }
+
+        // ------------------------------------------------------------------ Alex
+
+        static GameState WithAlex(out IRandom r)
+        {
+            r = new SystemRandom(21); var s = Veteran(100);
+            Assert.IsTrue(Alex.Hire(s, "hire-alex")); return s;
+        }
+
+        [Test]
+        public void AlexIsHiredAtLevelThreeAndMayBeBoughtOnCredit()
+        {
+            var s = Veteran(99); Assert.IsFalse(Alex.Unlocked(s)); Assert.IsFalse(Alex.Hire(s));
+            Assert.AreEqual("busy", Alex.Ask(s).Reason);
+            s = Veteran(100); int credits = s.Credits;
+            Assert.IsTrue(Alex.Hire(s, "hire")); Assert.AreEqual(credits - 1500, s.Credits); Assert.IsFalse(Alex.Hire(s, "hire-again"));
+            Assert.AreEqual(8, Alex.BootStock(s).Ready); Assert.IsNull(PatrolEngine.Validate(s));
+
+            s = Veteran(100); ShopRules.Purchase(s, "shoes", 0); ShopRules.Purchase(s, "toolkit", 0); ShopRules.Purchase(s, "service", 0); ShopRules.Purchase(s, "market", 0);
+            int left = s.Credits; Assert.Less(left, 1500);
+            Assert.IsTrue(Alex.Hire(s)); Assert.AreEqual(left - 1500, s.Credits); Assert.AreEqual(1500 - left, s.Rookie.Borrowed); Assert.AreEqual(1500 - left, Alex.Debt(s));
+            Assert.IsNull(PatrolEngine.Validate(s), "a wallet in debt to Alex's hiring cost is a valid save");
+            Assert.AreEqual("credits", ShopRules.Purchase(s, "uniform", 0).Reason, "nothing can be bought while in debt");
+        }
+
+        [Test]
+        public void AlexAsksAndIsCoachedWithoutBooting()
+        {
+            var s = WithAlex(out _);
+            string legal = s.Jobs.First(j => j.Vehicle.CaseId == "paid").SlotId, unknown = s.Jobs.First(j => j.Vehicle.CaseId == "unknown").SlotId, bad = Violation(s);
+            Assert.IsTrue(Alex.Ask(s, legal).Ok); Assert.IsTrue(s.Job(legal).Inspected);
+            Assert.AreEqual("busy", Alex.Ask(s, bad).Reason, "one question at a time");
+            var a = Alex.Answer(s, true); Assert.IsTrue(a.Ok); Assert.IsFalse(a.Booted); Assert.AreEqual("wrong-yes", s.Rookie.Coaching);
+            Assert.AreEqual(JobStatus.Parked, s.Job(legal).Status, "Alex never boots a legal car, even when told to");
+            Assert.AreEqual("busy", Alex.Ask(s, bad).Reason, "the coaching card must be closed first"); Assert.IsTrue(Alex.AcknowledgeReport(s));
+            Assert.AreEqual("no-cars", Alex.Ask(s, legal).Reason, "he does not ask twice about the same car");
+            Assert.IsTrue(Alex.Ask(s, unknown).Ok); Alex.Answer(s, false); Assert.AreEqual("unverified", s.Rookie.Coaching); Alex.AcknowledgeReport(s);
+            Assert.IsTrue(Alex.Ask(s, bad).Ok);
+            Assert.IsFalse(PatrolEngine.Install(s, bad), "Bootman cannot boot the car Alex is asking about");
+            Alex.Answer(s, false); Assert.AreEqual("declined", s.Rookie.Coaching); Alex.AcknowledgeReport(s);
+            Assert.AreEqual(8, Alex.BootStock(s).Ready); Assert.AreEqual(8, PatrolEngine.Stats(s).Ready); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        static string AlexBoots(GameState s, IRandom r)
+        {
+            var id = NextViolation(s, r); Assert.IsTrue(Alex.Ask(s, id).Ok);
+            var a = Alex.Answer(s, true); Assert.IsTrue(a.Booted); WaitForCall(s, id, r); return id;
+        }
+
+        [Test]
+        public void AlexUsesHisOwnBootsAndPaysCommission()
+        {
+            var s = WithAlex(out var r); var id = AlexBoots(s, r);
+            Assert.AreEqual(8, PatrolEngine.Stats(s).Ready, "Bootman's trunk is untouched"); Assert.AreEqual(6, Alex.BootStock(s).Ready);
+            Assert.IsFalse(PatrolEngine.CanCollect(s, id), "Alex's job is Alex's to collect"); Assert.IsFalse(PatrolEngine.Collect(s, id, r));
+            Assert.IsNull(PatrolEngine.Validate(s));
+            int credits = s.Credits, paid = s.Paid;
+            // rolls: mistake check (0.9 = no mistake), vacant visits
+            var res = Alex.Collect(s, new Scripted(.9), "alex-collect-1");
+            Assert.IsTrue(res.Ok); Assert.AreEqual(AlexKind.Full, res.Result.Kind);
+            Assert.AreEqual(credits + 75 - 35, s.Credits, "7.5 fee less Alex's 3.5 commission"); Assert.AreEqual(paid + 1, s.Paid);
+            Assert.AreEqual(8, Alex.BootStock(s).Ready); Assert.AreEqual("alex", s.LastCollection.Worker); Assert.IsTrue(s.Rookie.ReportOpen);
+            Assert.AreEqual("unavailable", Alex.Collect(s, r, "alex-collect-1").Reason);
+            Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void AlexSometimesDiscountsOrGivesItAwayWithAnExcuse()
+        {
+            var s = WithAlex(out var r); int free = 0, discount = 0, full = 0;
+            for (int i = 0; i < 60; i++)
+            {
+                if (!s.Jobs.Any(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible && !s.Rookie.Seen.Contains(j.SlotId + ":" + j.Vehicle.Serial)))
+                { for (int t = 0; t < 30; t++) { if (s.Remaining <= 0) PatrolEngine.StartShift(s); PatrolEngine.Tick(s, 1, r); } continue; }
+                var id = AlexBoots(s, r); int credits = s.Credits, paid = s.Paid; var c = s.Job(id).Customer;
+                var res = Alex.Collect(s, r);
+                if (res.NeedsHelp)
+                {
+                    Assert.IsTrue(Alex.AcknowledgeHelp(s)); Assert.IsTrue(Alex.FinishHelp(s));
+                    if (res.HelpKind == AlexHelpKind.Crash) { Settle(s, id, r); Assert.AreEqual(8, Alex.BootStock(s).Ready); Assert.IsNull(PatrolEngine.Validate(s)); continue; }
+                    res = Alex.Collect(s, r); Assert.IsFalse(res.NeedsHelp, "the manager only has to come once");
+                }
+                Assert.IsTrue(res.Ok, res.Reason); var k = res.Result.Kind; int tip = s.LastCollection.Tip;
+                if (k == AlexKind.Free) { free++; Assert.AreEqual(credits, s.Credits); Assert.AreEqual(paid, s.Paid, "a free removal is not a paid collection"); Assert.AreEqual(AlexKind.Free, Alex.Excuses[res.Result.ExcuseIndex].Kind); }
+                else if (k == AlexKind.Discount) { discount++; Assert.AreEqual(credits + tip, s.Credits, "3.5 received, 3.5 commission"); Assert.AreEqual(paid + 1, s.Paid); }
+                else { full++; Assert.AreEqual(credits + 40 + tip, s.Credits); }
+                Assert.IsNull(PatrolEngine.Validate(s)); Assert.IsTrue(Alex.AcknowledgeReport(s));
+            }
+            Assert.Greater(full, free + discount, "most collections are at the full fee"); Assert.Greater(free + discount, 0, "about one in five goes wrong");
+            Assert.AreEqual(s.Rookie.PaidCollections * 35, s.Rookie.CommissionTotal);
+        }
+
+        [Test]
+        public void UpsetCustomerCanDemandTheManager()
+        {
+            var s = WithAlex(out var r); PlayUntilPaid(s, 104, r);
+            var id = AlexBoots(s, r); Assert.IsTrue(s.Job(id).Customer.Upset);
+            var res = Alex.Collect(s, new Scripted(0)); // 0 < 35% manager demand
+            Assert.IsTrue(res.NeedsHelp); Assert.AreEqual(AlexHelpKind.Manager, res.HelpKind);
+            Assert.AreEqual(JobStatus.Booted, s.Job(id).Status); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.IsFalse(Alex.FinishHelp(s), "Bootman has to answer the call first"); Assert.IsFalse(PatrolEngine.CanCollect(s, id));
+            Assert.IsTrue(Alex.AcknowledgeHelp(s)); Assert.IsTrue(Alex.FinishHelp(s));
+            Assert.IsFalse(s.Job(id).Customer.NeedsGreeting);
+            Assert.IsTrue(Alex.Collect(s, new Scripted(.9)).Result.Present); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void AlexHandsACrashToBootmanAndGetsHisBootsBack()
+        {
+            var s = WithAlex(out var r); PlayUntilPaid(s, 118, r);
+            Assert.AreEqual(119, s.NextCustomer);
+            var id = AlexBoots(s, r); Assert.IsTrue(s.Job(id).Customer.CrashCase);
+            var res = Alex.Collect(s, r); Assert.IsTrue(res.NeedsHelp); Assert.AreEqual(AlexHelpKind.Crash, res.HelpKind);
+            Assert.IsFalse(PatrolEngine.RecordCrash(s, id), "still Alex's job until Bootman takes over");
+            Assert.IsTrue(Alex.AcknowledgeHelp(s)); Assert.IsNull(PatrolEngine.Validate(s)); Assert.IsTrue(Alex.FinishHelp(s));
+            Assert.AreEqual("handoff", s.Rookie.Coaching); Assert.IsFalse(s.Rookie.Pending.Present);
+            Assert.AreEqual(6, Alex.BootStock(s).Ready, "the boots on the wreck are still Alex's"); Assert.AreEqual(8, PatrolEngine.Stats(s).Ready);
+            Assert.IsNull(PatrolEngine.Validate(s));
+            int credits = s.Credits; Settle(s, id, r);
+            Assert.AreEqual(150, s.Credits - credits - s.LastCollection.Tip - s.LastCollection.UpgradeTip, "Bootman collects the full repair, no commission");
+            Assert.AreEqual(8, Alex.BootStock(s).Ready); Assert.AreEqual(8, PatrolEngine.Stats(s).Ready); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void AlexCannotBootMoreThanFourCars()
+        {
+            var s = WithAlex(out var r); int booted = 0;
+            foreach (var id in s.Jobs.Where(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible).Select(j => j.SlotId).ToList())
+            {
+                Assert.IsTrue(Alex.Ask(s, id).Ok); var a = Alex.Answer(s, true);
+                if (a.Booted) { booted++; s.Rookie.Pending = new AlexPending(); s.Job(id).Worker = ""; } // test shortcut: free Alex for the next car, boots stay his
+                else { Assert.AreEqual("boots", a.Reason); break; }
+            }
+            Assert.AreEqual(4, booted); Assert.AreEqual(0, Alex.BootStock(s).Ready); Assert.AreEqual(8, PatrolEngine.Stats(s).Ready);
+        }
+
+        // ------------------------------------------------------------------ appeals
+
+        /// <summary>Boots a car, waits for the driver and makes the story roll come up (0 < 25%).</summary>
+        static string WithStory(GameState s, IRandom r, out CustomerAppeal appeal)
+        {
+            var id = BootOne(s, r); WaitForCall(s, id, r);
+            while (s.Job(id).Customer.CrashCase)
+            {
+                Assert.IsFalse(Appeals.Prepare(s, id, new Scripted(0)), "crash customers have no story to tell");
+                Settle(s, id, r); id = BootOne(s, r); WaitForCall(s, id, r);
+            }
+            if (s.Job(id).Customer.NeedsGreeting) PatrolEngine.Greet(s, id);
+            Assert.IsTrue(Appeals.Prepare(s, id, new Scripted(0))); appeal = s.Job(id).Customer.Appeal;
+            Assert.IsTrue(appeal.Present); Assert.AreEqual(AppealStage.Question, appeal.Stage);
+            return id;
+        }
+
+        [Test]
+        public void MostCustomersTellNoStoryAndTheRollHappensOnce()
+        {
+            var r = new SystemRandom(8); var s = Started();
+            var id = BootOne(s, r);
+            Assert.IsFalse(Appeals.Prepare(s, id, new Scripted(0)), "no story before the driver is back");
+            WaitForCall(s, id, r);
+            Assert.IsTrue(Appeals.Prepare(s, id, new Scripted(.25)), "25% or more: no story");
+            Assert.IsFalse(s.Job(id).Customer.Appeal.Present); Assert.IsFalse(Appeals.Pending(s.Job(id).Customer));
+            Assert.IsFalse(Appeals.Prepare(s, id, new Scripted(0)), "one roll per customer");
+            Assert.IsFalse(Appeals.Answer(s, id, true)); Assert.IsTrue(PatrolEngine.CanCollect(s, id));
+            Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void StoryMustBeAnsweredAndSetsTheFee()
+        {
+            var r = new SystemRandom(8); var s = Veteran(30);
+            // keep the normal fee
+            var id = WithStory(s, r, out var a);
+            Assert.IsFalse(PatrolEngine.CanCollect(s, id), "the story has to be answered first"); Assert.AreEqual("appeal", PatrolEngine.CollectBlocker(s, id));
+            Assert.IsFalse(Appeals.ChooseRelief(s, id, Relief.Free), "options only open after saying yes");
+            Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.IsTrue(Appeals.Answer(s, id, false)); Assert.AreEqual(Relief.Full, a.Decision); Assert.IsFalse(Appeals.Answer(s, id, true), "a decision is final");
+            int credits = s.Credits, paid = s.Paid; Assert.IsTrue(PatrolEngine.Collect(s, id, r));
+            Assert.AreEqual(75, s.LastCollection.Fee); Assert.AreEqual(paid + 1, s.Paid); Assert.AreEqual(Relief.Full, s.LastCollection.Relief);
+            // 3-credit discount
+            id = WithStory(s, r, out a); Assert.IsTrue(Appeals.Answer(s, id, true)); Assert.AreEqual(AppealStage.Options, a.Stage);
+            Assert.IsFalse(PatrolEngine.CanCollect(s, id)); Assert.IsFalse(Appeals.ChooseRelief(s, id, Relief.Full));
+            Assert.IsTrue(Appeals.ChooseRelief(s, id, Relief.Discount)); Assert.AreEqual(30, PatrolEngine.RemovalFee(s, id));
+            credits = s.Credits; paid = s.Paid; int ready = PatrolEngine.Stats(s).Ready; Assert.IsTrue(PatrolEngine.Collect(s, id, r));
+            Assert.AreEqual(credits + 30 + s.LastCollection.Tip, s.Credits); Assert.AreEqual(paid + 1, s.Paid); Assert.AreEqual(1, s.Mercy.Discounted);
+            Assert.AreEqual(ready + 2, PatrolEngine.Stats(s).Ready); Assert.IsNull(PatrolEngine.Validate(s));
+            // free removal: both boots back, no money, not a paid collection
+            id = WithStory(s, r, out a); Assert.IsTrue(Appeals.Answer(s, id, true)); Assert.IsTrue(Appeals.ChooseRelief(s, id, Relief.Free));
+            credits = s.Credits; paid = s.Paid; ready = PatrolEngine.Stats(s).Ready; Assert.IsTrue(PatrolEngine.Collect(s, id, r));
+            Assert.AreEqual(credits, s.Credits); Assert.AreEqual(paid, s.Paid); Assert.AreEqual(1, s.Mercy.Free); Assert.IsTrue(s.LastCollection.Free);
+            Assert.AreEqual(ready + 2, PatrolEngine.Stats(s).Ready); Assert.IsNull(PatrolEngine.Validate(s));
+            // changing your mind at the options step keeps the normal fee
+            id = WithStory(s, r, out a); Appeals.Answer(s, id, true); Assert.IsTrue(Appeals.Answer(s, id, false)); Assert.AreEqual(75, PatrolEngine.RemovalFee(s, id));
+            s.Mercy.Discounted = 40; Assert.IsNotNull(PatrolEngine.Validate(s), "invented discounts break the ledger");
+        }
+
+        [Test]
+        public void StoriesFitTheViolationDoNotRepeatAndHeartfeltOnesWaitForLevelThree()
+        {
+            var r = new SystemRandom(13); var s = Veteran(30); var told = new List<string>();
+            for (int i = 0; i < 9; i++)
+            {
+                var id = WithStory(s, r, out var a); var story = Appeals.Get(a.Id);
+                Assert.IsFalse(story.Heartfelt, "heartfelt stories need Level 3 and Alex"); Assert.IsTrue(story.Matches(s.Job(id).Vehicle.CaseId), a.Id + " on " + s.Job(id).Vehicle.CaseId);
+                told.Add(a.Id); Appeals.Answer(s, id, false); Settle(s, id, r);
+            }
+            Assert.AreEqual(told.Take(4).Distinct().Count(), 4, "no repeats while unheard stories remain");
+            s = WithAlex(out var r2); bool heartfelt = false;
+            for (int i = 0; i < 30 && !heartfelt; i++) { var id = WithStory(s, r2, out var a); heartfelt = Appeals.Get(a.Id).Heartfelt; Appeals.Answer(s, id, false); Settle(s, id, r2); }
+            Assert.IsTrue(heartfelt); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.AreEqual(14, Appeals.Stories.Length); Assert.AreEqual(5, Appeals.Stories.Count(x => x.Heartfelt));
+        }
+
+        // ------------------------------------------------------------------ rival
+
+        [Test]
+        public void EveryFiftiethCollectionQueuesTheRivalWhoLocksOneCustomer()
+        {
+            var r = new SystemRandom(17); var s = Veteran(49);
+            var a = BootOne(s, r); var b = BootOne(s, r); WaitForCall(s, a, r); WaitForCall(s, b, r);
+            Assert.AreEqual(0, s.RivalQueue.Count); Assert.IsNull(Rival.AssignTarget(s));
+            Settle(s, a, r); Assert.AreEqual(50, s.Paid); Assert.AreEqual(1, s.RivalQueue.Count); Assert.AreEqual("pending", s.RivalQueue[0].Stage);
+            Assert.IsTrue(PatrolEngine.CanCollect(s, b) || s.Job(b).Customer.NeedsGreeting, "nothing is locked until she picks someone");
+            var e = Rival.AssignTarget(s); Assert.AreEqual(b, e.TargetSlot); Assert.AreEqual("conspire", e.Stage);
+            if (s.Job(b).Customer.NeedsGreeting) PatrolEngine.Greet(s, b);
+            Assert.IsFalse(PatrolEngine.CanCollect(s, b)); Assert.AreEqual("rival", PatrolEngine.CollectBlocker(s, b)); Assert.IsFalse(PatrolEngine.Collect(s, b, r));
+            Assert.IsFalse(Appeals.Prepare(s, b, r)); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.IsFalse(Rival.Update(s, "excuse", 0), "stages cannot be skipped"); Assert.IsFalse(Rival.Finish(s));
+            Assert.IsTrue(Rival.Update(s, "conspire", 2)); Assert.IsFalse(Rival.Update(s, "conspire", 1), "time does not run backwards");
+            for (var stage = "conspire"; stage != null; stage = Rival.NextStage(stage)) Assert.IsTrue(Rival.Update(s, stage, Rival.Stages[Rival.StageIndex(stage)].Seconds), stage);
+            Assert.IsFalse(Rival.Update(s, "conspire", 0)); Assert.IsNull(PatrolEngine.Validate(s));
+            int credits = s.Credits, ready = PatrolEngine.Stats(s).Ready;
+            Assert.IsTrue(Rival.Finish(s)); Assert.IsFalse(Rival.Finish(s));
+            Assert.AreEqual(1, s.RivalsCompleted); Assert.AreEqual(0, s.RivalQueue.Count); Assert.AreEqual(credits, s.Credits); Assert.AreEqual(ready, PatrolEngine.Stats(s).Ready, "she never gets the boots");
+            Assert.IsTrue(PatrolEngine.Collect(s, b, r)); Assert.IsNull(PatrolEngine.Validate(s));
+            s.RivalsCompleted = 0; Assert.IsNotNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void RivalSceneNumbersMatchSource()
+        {
+            Assert.AreEqual(29, Rival.Stages.Length); Assert.AreEqual(126.8f, Rival.Duration(), 1e-3f);
+            var knee = Rival.Frame("knee", 30); Assert.IsTrue(knee.Crying); Assert.IsTrue(knee.CanContinue); Assert.AreEqual(30, knee.Remaining); Assert.AreEqual(.5f, knee.Progress, 1e-5f);
+            Assert.IsTrue(Rival.Frame("threat", 0).Scared); Assert.AreEqual(1f, Rival.Frame("escape", 1).TreeDown); Assert.AreEqual(0f, Rival.Frame("push", 99).TreeDown);
+            Assert.IsTrue(Rival.Frame("finish", .7f).Complete); Assert.IsNull(Rival.NextStage("finish")); Assert.AreEqual("customer", Rival.NextStage("conspire"));
+        }
+
+        [Test]
+        public void RivalTakesAlexsCustomerAwayFromHim()
+        {
+            var s = WithAlex(out var r); PlayUntilPaid(s, 149, r);
+            var mine = BootOne(s, r); WaitForCall(s, mine, r);
+            var his = AlexBoots(s, r);
+            Settle(s, mine, r); Assert.AreEqual(150, s.Paid); Assert.AreEqual(1, s.RivalQueue.Count);
+            Assert.AreEqual("", Rival.AssignTarget(s).TargetSlot, "she does not approach Alex's customers");
+            s.RivalQueue[0].TargetSlot = his; s.RivalQueue[0].Serial = s.Job(his).Vehicle.Serial; s.RivalQueue[0].Stage = "conspire"; // source-allowed edge: target fixed before Alex took the job
+            var res = Alex.Collect(s, r); Assert.IsTrue(res.Handoff); Assert.AreEqual("", s.Job(his).Worker); Assert.AreEqual("handoff", s.Rookie.Coaching);
+            Assert.AreEqual(6, Alex.BootStock(s).Ready); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        // ------------------------------------------------------------------ replay protection
+
+        [Test]
+        public void LateRetryOfAnOlderRequestIsNeverAppliedTwice()
+        {
+            var s = Veteran(60); int start = s.Credits;
+            Assert.IsTrue(ShopRules.Purchase(s, "xs", 1000, operationId: "buy-xs-1").Ok);
+            Assert.IsTrue(ShopRules.Purchase(s, "pinwheels", 1000, operationId: "buy-pin-1").Ok);
+            Assert.AreEqual("duplicate", ShopRules.Purchase(s, "xs", 2000, operationId: "buy-xs-1").Reason);
+            Assert.AreEqual(start - 150 - 250, s.Credits); Assert.AreEqual(1, s.Shop.Energy.Purchases.Count);
+            for (int i = 0; i < 150; i++) { var j = s.Jobs.First(x => x.Status == JobStatus.Parked && PatrolEngine.Profile(x).Eligible); PatrolEngine.Inspect(s, j.SlotId); Assert.IsTrue(PatrolEngine.Install(s, j.SlotId, "install-" + i)); j.Status = JobStatus.Parked; j.Wait = 0; }
+            Assert.IsFalse(PatrolEngine.IsReplay(s, "buy-xs-1"), "only the most recent hundred ids are remembered");
+            Assert.LessOrEqual(s.RecentOperations.Count, PatrolEngine.OperationMemory); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        // ------------------------------------------------------------------ fast pass, saves
+
+        [Test]
+        public void FastPassGrantAppliesExactlyOnce()
+        {
+            var s = Started(); Assert.AreEqual(-1, ShopRules.ApplyFastPass(s, " "));
+            Assert.AreEqual(50000, ShopRules.ApplyFastPass(s, "grant-abc")); Assert.AreEqual(0, ShopRules.ApplyFastPass(s, "grant-abc")); Assert.AreEqual(0, ShopRules.ApplyFastPass(s, "grant-other"));
+            Assert.AreEqual(300 + 50000, s.Credits); Assert.AreEqual(3, s.Level); Assert.IsTrue(s.Rookie.Hired); Assert.AreEqual(0, s.Rookie.InvestCost);
+            Assert.IsTrue(ShopRules.LotUnlocked(s, "market")); Assert.IsNull(PatrolEngine.Validate(s));
+            var t = Started(); t.Credits += 50000; Assert.IsNotNull(PatrolEngine.Validate(t), "credits without a recorded grant are rejected");
+            t = Started(); t.Level = 3; Assert.IsNotNull(PatrolEngine.Validate(t));
+        }
+
+        [Test]
+        public void PrototypeSavesUpgradeInPlace()
+        {
+            var r = new SystemRandom(4); var s = Started(); PlayUntilPaid(s, 3, r);
+            s.Schema = 1; s.Shop = null; s.Equipment = null; s.Rookie = null; s.UpgradeRewards = null; s.FastPass = null; // what a schema-1 file lacks
+            Assert.IsNull(PatrolEngine.Validate(s)); Assert.AreEqual(Rules.SaveSchema, s.Schema);
+            Assert.AreEqual(300 + 3 * 75, s.Credits); PlayUntilPaid(s, 5, r);
+            var future = Started(); future.Schema = Rules.SaveSchema + 1; Assert.AreEqual("schema", PatrolEngine.Validate(future));
+        }
+
+        [Test]
+        public void ValidateRejectsStuckOrInconsistentCustomers()
+        {
+            var r = new SystemRandom(6); var s = Started();
+            var id = BootOne(s, r); s.Job(id).Wait = 0;
+            Assert.IsNotNull(PatrolEngine.Validate(s), "a due call with no customer would strand two boots");
+            s = Started(); id = BootOne(s, r); WaitForCall(s, id, r); Assert.IsNull(PatrolEngine.Validate(s));
+            s.Job(id).Customer.Number = 50; Assert.IsNotNull(PatrolEngine.Validate(s), "customer number from the future");
+            s.Job(id).Customer.Number = 1; s.Job(id).Customer.Upset = true; s.Job(id).Customer.Greeted = false; Assert.IsNotNull(PatrolEngine.Validate(s), "upset flag must follow the every-fifth rule");
+            s.Job(id).Customer.Upset = false; s.Job(id).Customer.Greeted = true; Assert.IsNull(PatrolEngine.Validate(s));
+            s.Job(id).Customer.CrashCase = true; s.Job(id).Customer.CrashStage = CrashStage.Ready; Assert.IsNotNull(PatrolEngine.Validate(s), "a fabricated crash fee is rejected");
+            s = Veteran(10); var a = BootOne(s, r); var b = BootOne(s, r); WaitForCall(s, a, r); WaitForCall(s, b, r);
+            s.Job(b).Customer.Number = s.Job(a).Customer.Number; s.Job(b).Customer.Upset = s.Job(a).Customer.Upset; s.Job(b).Customer.Greeted = true;
+            Assert.IsNotNull(PatrolEngine.Validate(s), "duplicate customer numbers");
+        }
+    }
+}
