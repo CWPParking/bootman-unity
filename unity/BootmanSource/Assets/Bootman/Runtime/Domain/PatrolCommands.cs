@@ -73,6 +73,14 @@ namespace Bootman.Domain
         public bool AnswerEnergyIntro(bool buy) => Done(ShopRules.ResolveEnergyIntro(S, buy, _nowMs()));
         public bool AnnounceLevelTwo() => Done(ShopRules.AnnounceLevelTwo(S));
 
+        // ------------------------------------------------------------------ lots
+
+        public string Area => S.Area;
+        /// <summary>The four core lots with whether Bootman can drive there now. Only lots with a built scene should be offered.</summary>
+        public List<(AreaDef area, bool unlocked, bool here)> LotRows() => Areas.Core.Select(a => (a, ShopRules.LotUnlocked(S, a.Id), a.Id == S.Area)).ToList();
+        /// <summary>Drives to another unlocked lot. Cars that left while Bootman was away are replaced by new arrivals.</summary>
+        public VisitResult VisitLot(string area) { var r = PatrolEngine.VisitLot(S, area, _rng); Done(r.Changed); return r; }
+
         // ------------------------------------------------------------------ equipment
 
         /// <summary>Status of every item this owner ("bootman" or "alex") can have, in catalogue order.</summary>
@@ -117,7 +125,7 @@ namespace Bootman.Domain
                 {
                     Unlocked = Bootman.Domain.Alex.Unlocked(s), Hired = r.Hired, HireCost = s.FastPass.Active ? 0 : Bootman.Domain.Alex.HiringCost, Debt = Bootman.Domain.Alex.Debt(s),
                     CanHire = Bootman.Domain.Alex.Unlocked(s) && !r.Hired && s.Credits >= 0 && r.InvestCost == 0,
-                    CanAsk = r.Hired && !p.Present && !r.ReportOpen && s.Jobs.Any(j => j.Status == JobStatus.Parked && !r.Seen.Contains(j.SlotId + ":" + j.Vehicle.Serial)),
+                    CanAsk = r.Hired && !p.Present && !r.ReportOpen && s.JobsIn().Any(j => j.Status == JobStatus.Parked && !r.Seen.Contains(j.SlotId + ":" + j.Vehicle.Serial)),
                     Boots = Bootman.Domain.Alex.BootStock(s), Pending = p, Help = r.Help, LastResult = r.LastResult, ReportOpen = r.ReportOpen,
                     Coaching = r.Coaching, CoachingText = !string.IsNullOrEmpty(r.Coaching) && CoachingLines.TryGetValue(r.Coaching, out var line) ? line[0] : null,
                     CoachingNote = !string.IsNullOrEmpty(r.Coaching) && CoachingLines.TryGetValue(r.Coaching, out var note) ? note[1] : null,
@@ -183,6 +191,7 @@ namespace Bootman.Domain
         {
             var s = S; var r = Community.Current(s); if (r == null) return null;
             if (r.Stage == "pending") { Community.Begin(s); Done(true); return r; }
+            if (r.Area != s.Area) return null; // the scene waits in the lot where it started
             float dt = float.IsNaN(deltaSeconds) || float.IsInfinity(deltaSeconds) ? 0 : Math.Max(0, deltaSeconds);
             Community.Update(s, r.Stage, r.Elapsed + dt);
             if (r.Stage == "approach" && r.Elapsed >= CommunityApproachSeconds) Done(Community.Update(s, "asking", 0));

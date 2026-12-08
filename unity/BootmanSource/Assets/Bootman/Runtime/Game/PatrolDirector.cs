@@ -324,7 +324,7 @@ namespace Bootman.Game
         void SyncCars()
         {
             var live = new HashSet<int>();
-            foreach (var job in _s.Jobs)
+            foreach (var job in _s.JobsIn(FrontLot.AreaId))
             {
                 if (job.Status == JobStatus.Vacant) continue;
                 live.Add(job.Vehicle.Serial);
@@ -392,7 +392,7 @@ namespace Bootman.Game
 
         void UpdateDrivers()
         {
-            foreach (var job in _s.Jobs)
+            foreach (var job in _s.JobsIn(FrontLot.AreaId))
             {
                 bool wants = job.Status == JobStatus.Booted && job.Wait <= 0 && job.Customer.Present;
                 if (wants && !_drivers.ContainsKey(job.SlotId))
@@ -565,7 +565,7 @@ namespace Bootman.Game
         void UpdateChips()
         {
             var chips = new List<(Vector2, string, Color)>();
-            foreach (var job in _s.Jobs)
+            foreach (var job in _s.JobsIn(FrontLot.AreaId))
             {
                 if (job.Status == JobStatus.Vacant || !_cars.TryGetValue(job.Vehicle.Serial, out var view) || !view) continue;
                 if (_animating.Contains(job.Vehicle.Serial) && _busyId != job.SlotId) continue;

@@ -9,8 +9,10 @@ namespace Bootman.Domain
         public readonly string Id; public readonly int Bay; public readonly string Zone;
         public readonly float X, Z, HeadingDeg; public readonly bool InFireLane;
         public readonly Vehicle Initial;
-        public SlotDef(string id, int bay, string zone, float x, float z, float heading, bool fireLane, Vehicle initial)
-        { Id = id; Bay = bay; Zone = zone; X = x; Z = z; HeadingDeg = heading; InFireLane = fireLane; Initial = initial; }
+        public readonly string Area;        // "front", "courtyard", "service", "market"
+        public readonly bool StartsVacant;  // an opening that is empty in a new game (courtyard fire lane)
+        public SlotDef(string id, int bay, string zone, float x, float z, float heading, bool fireLane, Vehicle initial, string area = "front", bool startsVacant = false)
+        { Id = id; Bay = bay; Zone = zone; X = x; Z = z; HeadingDeg = heading; InFireLane = fireLane; Initial = initial; Area = area; StartsVacant = startsVacant; }
     }
 
     /// <summary>

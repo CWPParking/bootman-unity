@@ -35,11 +35,11 @@ namespace Bootman.Domain
         /// <summary>Every installed car is still booted, was paid for, or was removed free.</summary>
         public static int TotalBooted(GameState s) => s.Paid + s.Rookie.FreeRemovals + s.Mercy.Free + s.Jobs.Count(j => j.Status == JobStatus.Booted);
 
-        internal static void RecordBoot(GameState s)
+        internal static void RecordBoot(GameState s, string area)
         {
             var c = s.Community; c.TotalBooted++;
             if (c.NextAt == 0 || c.TotalBooted < c.NextAt) return;
-            c.Requests.Add(new CommunityRequest { Id = c.NextAt }); c.LastAt = c.NextAt; c.NextAt = 0;
+            c.Requests.Add(new CommunityRequest { Id = c.NextAt, Area = area }); c.LastAt = c.NextAt; c.NextAt = 0;
         }
 
         /// <summary>Picks when the next request happens: a random boot within the current (first time) or next hundred.</summary>
@@ -56,8 +56,8 @@ namespace Bootman.Domain
         public static CommunityRequest Begin(GameState s)
         {
             var r = Current(s); if (r == null) return null;
-            if (r.Stage == "pending") { r.Stage = "approach"; r.Elapsed = 0; s.Revision++; }
-            return r;
+            if (r.Stage == "pending") { r.Area = s.Area; r.Stage = "approach"; r.Elapsed = 0; s.Revision++; } // he turns up wherever Bootman is
+            return r.Area == s.Area ? r : null;
         }
 
         /// <summary>Presentation reports scene progress. Stages only move forward; the choice decides blessing or leave.</summary>

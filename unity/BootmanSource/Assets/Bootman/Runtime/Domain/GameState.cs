@@ -7,7 +7,7 @@ namespace Bootman.Domain
     public static class Rules
     {
         public const int Version = 27;
-        public const int SaveSchema = 2;          // Unity save schema, independent of the web rules version (1 = front-lot prototype)
+        public const int SaveSchema = 3;          // Unity save schema, independent of the web rules version (1 = front-lot prototype, 2 = front lot only, 3 = four lots)
         public const int Capacity = 8;            // Bootman's personal boots
         public const int StartingCredits = 300;   // 30.0 displayed
         public const int Payment = 75;            // 7.5 displayed
@@ -20,6 +20,8 @@ namespace Bootman.Domain
         public const int FirstCallWait = 12;      // first ever job: install() sets wait 12 when paid == 0
         public const int CallWait = 20;
         public const int ArrivalWait = 15;        // traffic.js ARRIVAL_WAIT
+        public const int SlowArrivalWait = 30;    // once three or more lots are open
+        public const int ReturnGuarantee = 3;     // third empty return to a lot brings a car
         public const float DriveInSeconds = 5f;   // traffic.js DRIVE_IN_SECONDS
         public const int CourtyardCollections = 10;
         public const int LevelTwoCollections = 20;
@@ -89,6 +91,7 @@ namespace Bootman.Domain
     {
         public bool Active;
         public string SlotId;
+        public string Area = "front";
         public int OldSerial;
         public float Elapsed;
         public Vehicle Vehicle = new Vehicle();
@@ -144,6 +147,20 @@ namespace Bootman.Domain
         /// even when other transactions were committed in between.</summary>
         public List<string> RecentOperations = new List<string>();
 
+        /// <summary>Visits and empty-return counters per lot (see PatrolEngine.VisitLot).</summary>
+        public List<AreaVisit> AreaVisits = new List<AreaVisit>();
+
         public Job Job(string slotId) { foreach (var j in Jobs) if (j.SlotId == slotId) return j; return null; }
+        /// <summary>Jobs in one lot (default: the lot Bootman is in). Presentation draws only these.</summary>
+        public IEnumerable<Job> JobsIn(string area = null)
+        {
+            area ??= Area;
+            foreach (var j in Jobs) if (Lots.AreaOf(j.SlotId) == area) yield return j;
+        }
+        public AreaVisit Visit(string area)
+        {
+            foreach (var v in AreaVisits) if (v.Area == area) return v;
+            var created = new AreaVisit { Area = area, Visits = area == FrontLot.AreaId ? 1 : 0 }; AreaVisits.Add(created); return created;
+        }
     }
 }

@@ -30,7 +30,21 @@ namespace Bootman.Domain
             var s = new GameState { NextSerial = FrontLot.FirstFreeSerial };
             foreach (var slot in FrontLot.Slots)
                 s.Jobs.Add(new Job { SlotId = slot.Id, Status = JobStatus.Parked, Vehicle = slot.Initial.Clone() });
+            AddMissingLots(s);
             return s;
+        }
+
+        /// <summary>Adds a job for every lot position the state does not have yet (new game, or a save from before the lot existed).</summary>
+        static void AddMissingLots(GameState s)
+        {
+            var have = new HashSet<string>(s.Jobs.Where(j => j != null).Select(j => j.SlotId));
+            foreach (var slot in Lots.All)
+            {
+                if (have.Contains(slot.Id)) continue;
+                var v = slot.Initial.Clone(); v.Serial = s.NextSerial++;
+                s.Jobs.Add(new Job { SlotId = slot.Id, Status = slot.StartsVacant ? JobStatus.Vacant : JobStatus.Parked, Inspected = slot.StartsVacant, Vehicle = v });
+            }
+            foreach (var a in Areas.Core) s.Visit(a.Id);
         }
 
         public static CaseProfile Profile(Job job) => Cases.Get(job?.Vehicle?.CaseId);
@@ -62,11 +76,14 @@ namespace Bootman.Domain
         public static bool IsReplay(GameState s, string operationId) => operationId != null && (operationId == s.LastOperationId || s.RecentOperations.Contains(operationId));
 
         static bool ArrivalTarget(GameState s, string id) => s.Arrival.Active && s.Arrival.SlotId == id;
+        /// <summary>Bootman can only work on cars in the lot he is standing in.</summary>
+        public static bool Here(GameState s, string id) => Lots.AreaOf(id) == s.Area;
+        static bool Unreachable(GameState s, string id) => ArrivalTarget(s, id) || !Here(s, id);
 
         public static bool Inspect(GameState s, string id)
         {
             var job = s.Job(id);
-            if (job == null || job.Status != JobStatus.Parked || ArrivalTarget(s, id)) return false;
+            if (job == null || job.Status != JobStatus.Parked || Unreachable(s, id)) return false;
             if (!job.Inspected) { s.Inspections++; s.TrafficWait = 0; job.Inspected = true; s.Revision++; }
             return true;
         }
@@ -75,7 +92,7 @@ namespace Bootman.Domain
         {
             var job = s.Job(id); reason = null;
             if (s.Rookie.Pending.Present && s.Rookie.Pending.Stage == AlexStage.Question && s.Rookie.Pending.SlotId == id) { reason = "Alex is asking about this vehicle."; return false; }
-            if (job == null || job.Status != JobStatus.Parked || ArrivalTarget(s, id)) { reason = "This vehicle is not available."; return false; }
+            if (job == null || job.Status != JobStatus.Parked || Unreachable(s, id)) { reason = "This vehicle is not available."; return false; }
             if (!job.Inspected) { reason = "Inspect the vehicle first."; return false; }
             if (Profile(job)?.Eligible != true) { reason = "No verified violation. Enforcement is disabled for this vehicle."; return false; }
             if (Stats(s).Ready < Rules.BootsPerCar) { reason = "You need two ready boots. Collect a removal call first."; return false; }
@@ -100,8 +117,9 @@ namespace Bootman.Domain
             job.Status = JobStatus.Booted;
             job.Customer = new Customer();
             job.Wait = s.Paid == 0 ? Rules.FirstCallWait : Rules.CallWait;
-            s.TrafficWait = 0;
-            Community.RecordBoot(s); DailyBoots.Record(s, dayKey);
+            string area = Lots.AreaOf(job.SlotId);
+            ClearEmptyReturns(s, area); if (area == s.Area) s.TrafficWait = 0; else s.Visit(area).Wait = 0;
+            Community.RecordBoot(s, area); DailyBoots.Record(s, dayKey);
         }
 
         /// <summary>Alex boots the car he asked about, using two of his own boots (answerRookie → install, worker 'alex').</summary>
@@ -109,7 +127,7 @@ namespace Bootman.Domain
         {
             var job = s.Job(id); var p = s.Rookie.Pending;
             if (!s.Rookie.Hired || !p.Present || p.SlotId != id || p.Stage != AlexStage.Question || job == null || p.Serial != job.Vehicle.Serial) return false;
-            if (job.Status != JobStatus.Parked || !job.Inspected || ArrivalTarget(s, id) || Profile(job)?.Eligible != true) return false;
+            if (job.Status != JobStatus.Parked || !job.Inspected || Unreachable(s, id) || Profile(job)?.Eligible != true) return false;
             if (Alex.BootStock(s).Ready < Rules.BootsPerCar) return false;
             job.Worker = Alex.Id; job.BootOwner = Alex.Id;
             BootJob(s, job, dayKey);
@@ -210,7 +228,7 @@ namespace Bootman.Domain
         public static bool CanCollect(GameState s, string id)
         {
             var job = s.Job(id);
-            return job != null && job.Worker != Alex.Id && !(s.Rookie.Help.Present && s.Rookie.Help.SlotId == id) && Collectable(job)
+            return job != null && Here(s, id) && job.Worker != Alex.Id && !(s.Rookie.Help.Present && s.Rookie.Help.SlotId == id) && Collectable(job)
                 && !Rival.Targets(s, id) && !Appeals.Pending(job.Customer);
         }
 
@@ -264,29 +282,35 @@ namespace Bootman.Domain
             }
             s.LastCollection = new LastCollection { Present = true, SlotId = id, Serial = serial, PaidNumber = s.Paid, Fee = fee, Tip = tip, Crash = crash, Worker = alex ? Alex.Id : "", Commission = commission, Free = free, Relief = relief, AppealId = appealId };
             if (!free) s.LastCollection.UpgradeTip = EquipmentRules.AwardUpgradeTips(s, alex, receptive, rng, out s.LastCollection.JokeIndex);
-            if (!free) Rival.OnPaid(s, rng);
+            if (!free) Rival.OnPaid(s, rng, Lots.AreaOf(id));
         }
 
         // ---------- Arrivals / refill (traffic.js + refillArea) ----------
 
-        static bool HasLotWork(GameState s, bool includeWaiting) => s.Jobs.Any(j =>
+        static bool HasLotWork(GameState s, string area, bool includeWaiting) => s.JobsIn(area).Any(j =>
             j.Status == JobStatus.Parked && Profile(j)?.Eligible == true ||
             j.Status == JobStatus.Booted && (includeWaiting || j.Wait <= 0));
 
-        static bool HasFireCar(GameState s) => s.Jobs.Any(j => j.Status != JobStatus.Vacant && j.Vehicle.CaseId == "fire");
+        // One fire-lane violation per lot at a time.
+        static bool HasFireCar(GameState s, string area) => s.JobsIn(area).Any(j => j.Status != JobStatus.Vacant && j.Vehicle.CaseId == "fire");
 
         static List<string> TrafficChoices(GameState s, SlotDef slot)
         {
-            bool hasFire = HasFireCar(s);
+            bool hasFire = HasFireCar(s, slot.Area);
             return Cases.ZoneCases[slot.Zone].Where(id => Cases.Get(id).Eligible && (slot.Zone == "fire" ? id == "fire" && !hasFire : id != "fire")).ToList();
         }
 
-        static List<SlotDef> EmptyTrafficSlots(GameState s) => FrontLot.Slots
+        static List<SlotDef> EmptyTrafficSlots(GameState s, string area) => Lots.In(area)
             .Where(sl => s.Job(sl.Id).Status == JobStatus.Vacant && !(s.Rookie.Pending.Present && s.Rookie.Pending.SlotId == sl.Id) && TrafficChoices(s, sl).Count > 0).ToList();
 
-        public static bool TrafficEligible(GameState s) => s.Started && !s.Arrival.Active && !HasLotWork(s, false) && EmptyTrafficSlots(s).Count > 0;
+        /// <summary>Seconds an idle lot waits for a new car: 15, or 30 once three or more lots are open (traffic.js).</summary>
+        public static int ArrivalWait(GameState s) => Areas.Core.Count(a => ShopRules.LotUnlocked(s, a.Id)) >= 3 ? Rules.SlowArrivalWait : Rules.ArrivalWait;
 
-        public static float SecondsUntilArrival(GameState s) => TrafficEligible(s) ? Math.Max(0, Rules.ArrivalWait - s.TrafficWait) : Rules.ArrivalWait;
+        public static bool TrafficEligible(GameState s) => s.Started && !s.Arrival.Active && !HasLotWork(s, s.Area, false) && EmptyTrafficSlots(s, s.Area).Count > 0;
+
+        public static float SecondsUntilArrival(GameState s) => TrafficEligible(s) ? Math.Max(0, ArrivalWait(s) - s.TrafficWait) : ArrivalWait(s);
+
+        static void ClearEmptyReturns(GameState s, string area) { var v = s.Visit(area); v.EmptyReturns = 0; v.DepartedEmpty = false; }
 
         static void UpdateTraffic(GameState s, float seconds, IRandom rng)
         {
@@ -297,20 +321,28 @@ namespace Bootman.Domain
                 return;
             }
             if (!s.Started || s.Remaining <= 0) return;
-            if (!TrafficEligible(s)) { s.TrafficWait = 0; return; }
-            s.TrafficWait = Math.Min(Rules.ArrivalWait, s.TrafficWait + Math.Max(0, seconds));
-            if (s.TrafficWait < Rules.ArrivalWait) return;
-            var candidates = EmptyTrafficSlots(s);
+            if (!TrafficEligible(s)) { s.TrafficWait = 0; if (HasLotWork(s, s.Area, true)) ClearEmptyReturns(s, s.Area); return; }
+            int wait = ArrivalWait(s);
+            s.TrafficWait = Math.Min(wait, s.TrafficWait + Math.Max(0, seconds));
+            if (s.TrafficWait < wait) return;
+            ReserveArrival(s, s.Area, rng);
+        }
+
+        static bool ReserveArrival(GameState s, string area, IRandom rng)
+        {
+            if (s.Arrival.Active) return false;
+            var candidates = EmptyTrafficSlots(s, area); if (candidates.Count == 0) return false;
             var slot = candidates[Roll(rng, candidates.Count)];
             var job = s.Job(slot.Id); var choices = TrafficChoices(s, slot);
             int color = Roll(rng, VehicleLooks.ColorHex.Length); if (color == job.Vehicle.ColorIndex) color = (color + 1) % VehicleLooks.ColorHex.Length;
-            s.TrafficWait = 0;
+            if (area == s.Area) s.TrafficWait = 0; else s.Visit(area).Wait = 0;
             s.Arrival = new Arrival
             {
-                Active = true, SlotId = slot.Id, OldSerial = job.Vehicle.Serial, Elapsed = 0,
+                Active = true, SlotId = slot.Id, Area = area, OldSerial = job.Vehicle.Serial, Elapsed = 0,
                 Vehicle = new Vehicle { Serial = s.NextSerial++, CaseId = choices[Roll(rng, choices.Count)], ColorIndex = color, Type = VehicleLooks.BodyTypes[Roll(rng, VehicleLooks.BodyTypes.Length)] }
             };
             s.Revision++;
+            return true;
         }
 
         static bool CompleteArrival(GameState s)
@@ -318,30 +350,61 @@ namespace Bootman.Domain
             var a = s.Arrival; var job = a.Active ? s.Job(a.SlotId) : null;
             if (job == null || a.Elapsed < Rules.DriveInSeconds || job.Vehicle.Serial != a.OldSerial || job.Status != JobStatus.Vacant) { s.Arrival = new Arrival(); return false; }
             job.Status = JobStatus.Parked; job.Inspected = false; job.Wait = 0; job.VacantVisits = 0; job.Customer = new Customer(); job.Vehicle = a.Vehicle.Clone();
-            s.Arrival = new Arrival(); s.TrafficWait = 0; s.Revision++;
+            string area = Lots.AreaOf(a.SlotId);
+            s.Arrival = new Arrival(); if (area == s.Area) s.TrafficWait = 0; else s.Visit(area).Wait = 0;
+            ClearEmptyReturns(s, area); s.Revision++;
             return true;
         }
 
         public static bool CourtyardUnlocked(GameState s) => s.Paid >= Rules.CourtyardCollections;
 
+        // ---------- Lot travel (engine.js visitLot) ----------
+
+        /// <summary>
+        /// Drives Bootman to another unlocked lot. Spaces that emptied while he was away may have new cars (each emptied
+        /// space first sits out its VacantVisits), and the third time in a row he returns to a lot with nothing to do, a
+        /// violator is guaranteed to drive in.
+        /// </summary>
+        public static VisitResult VisitLot(GameState s, string area, IRandom rng)
+        {
+            var none = new VisitResult { Arrivals = new List<string>() };
+            if (!Lots.Playable(area) || s.Area == area) return none;
+            if (!ShopRules.LotUnlocked(s, area)) { none.Reason = "locked"; return none; }
+            string from = s.Area; var left = s.Visit(from); var to = s.Visit(area);
+            if (HasLotWork(s, from, true) || s.Arrival.Active && s.Arrival.Area == from) ClearEmptyReturns(s, from); else left.DepartedEmpty = true;
+            left.Wait = s.TrafficWait; s.Area = area; s.TrafficWait = to.Wait; to.Wait = 0; to.Visits++;
+            if (to.DepartedEmpty)
+            {
+                to.DepartedEmpty = false;
+                if (HasLotWork(s, area, true)) ClearEmptyReturns(s, area); else to.EmptyReturns = Math.Min(Rules.ReturnGuarantee, to.EmptyReturns + 1);
+            }
+            var arrivals = Refill(s, area, rng, false);
+            if (HasLotWork(s, area, true)) ClearEmptyReturns(s, area);
+            else if (s.Started && to.EmptyReturns >= Rules.ReturnGuarantee) ReserveArrival(s, area, rng);
+            s.Revision++;
+            return new VisitResult { Changed = true, Arrivals = arrivals };
+        }
+
+        static bool FrontBay(Job j) => Lots.Get(j.SlotId) is SlotDef d && d.Area == FrontLot.AreaId && !d.StartsVacant;
+
         public static bool CanStartPatrolRound(GameState s) =>
-            !s.Arrival.Active && !CourtyardUnlocked(s) &&
-            s.Jobs.Any(j => j.Status == JobStatus.Vacant) && !s.Jobs.Any(j => j.Status == JobStatus.Booted);
+            !s.Arrival.Active && s.Area == FrontLot.AreaId && !ShopRules.LotUnlocked(s, "courtyard") &&
+            s.Jobs.Any(j => FrontBay(j) && j.Status == JobStatus.Vacant) && !s.JobsIn(FrontLot.AreaId).Any(j => j.Status == JobStatus.Booted);
 
         public static List<string> NextPatrolRound(GameState s, IRandom rng)
         {
             if (!CanStartPatrolRound(s)) return new List<string>();
-            foreach (var j in s.Jobs) if (j.Status == JobStatus.Vacant) j.VacantVisits = 0;
-            return Refill(s, rng, true);
+            foreach (var j in s.JobsIn(FrontLot.AreaId)) if (j.Status == JobStatus.Vacant) j.VacantVisits = 0;
+            return Refill(s, FrontLot.AreaId, rng, true);
         }
 
-        static List<string> Refill(GameState s, IRandom rng, bool guaranteeViolation)
+        static List<string> Refill(GameState s, string area, IRandom rng, bool guaranteeViolation)
         {
             var eligible = new List<SlotDef>();
-            foreach (var slot in FrontLot.Slots)
+            foreach (var slot in Lots.In(area))
             {
                 var job = s.Job(slot.Id);
-                if (job.Status != JobStatus.Vacant || ArrivalTarget(s, slot.Id)) continue;
+                if (slot.StartsVacant || job.Status != JobStatus.Vacant || ArrivalTarget(s, slot.Id)) continue;
                 if (job.VacantVisits > 0) { job.VacantVisits--; continue; }
                 eligible.Add(slot);
             }
@@ -351,7 +414,7 @@ namespace Bootman.Domain
             int count = 1 + Roll(rng, Math.Max(1, (int)Math.Ceiling(eligible.Count * .6)));
             foreach (var slot in eligible.Take(count))
             {
-                var old = s.Job(slot.Id).Vehicle; bool hasFire = HasFireCar(s);
+                var old = s.Job(slot.Id).Vehicle; bool hasFire = HasFireCar(s, area);
                 var choices = (slot.Zone == "delivery30" ? Cases.Delivery30Refill : Cases.ZoneCases[slot.Zone]).Where(id => id != "fire" || !hasFire).ToList();
                 if (choices.Count == 0) continue;
                 if (guaranteeViolation && arrivals.Count == 0) { var v = choices.Where(id => Cases.Get(id).Eligible).ToList(); if (v.Count > 0) choices = v; }
@@ -361,7 +424,7 @@ namespace Bootman.Domain
                 job.Vehicle = new Vehicle { Serial = s.NextSerial++, CaseId = choices[Roll(rng, choices.Count)], ColorIndex = color, Type = VehicleLooks.BodyTypes[Roll(rng, VehicleLooks.BodyTypes.Length)] };
                 arrivals.Add(slot.Id);
             }
-            if (arrivals.Count > 0) { s.TrafficWait = 0; s.Revision++; }
+            if (arrivals.Count > 0) { if (area == s.Area) s.TrafficWait = 0; else s.Visit(area).Wait = 0; s.Revision++; }
             return arrivals;
         }
 
@@ -382,6 +445,11 @@ namespace Bootman.Domain
             if (s.Equipment == null || s.Equipment.Entries == null || s.Equipment.Entries.Count == 0) s.Equipment = EquipmentRules.Fresh();
             if (s.Jobs != null) foreach (var j in s.Jobs) if (j != null) { j.Worker ??= ""; j.BootOwner ??= ""; }
             if (s.Jobs != null && s.Jobs.All(j => j != null) && (s.Community == null || s.Schema == 1)) s.Community = new CommunityState { TotalBooted = Community.TotalBooted(s) };
+            s.Arrival ??= new Arrival(); s.AreaVisits ??= new List<AreaVisit>();
+            if (string.IsNullOrEmpty(s.Arrival.Area)) s.Arrival.Area = FrontLot.AreaId;
+            foreach (var e in s.RivalQueue) if (e != null && string.IsNullOrEmpty(e.Area)) e.Area = FrontLot.AreaId;
+            // Schema 3 opened the Courtyard, Rear and Market lots: older saves get their starting cars now.
+            if (s.Schema < 3 && s.Jobs != null && s.Jobs.All(j => j != null) && s.AreaVisits.All(v => v != null) && s.NextSerial >= 1) AddMissingLots(s);
             s.Schema = Rules.SaveSchema;
             return true;
         }
@@ -391,8 +459,15 @@ namespace Bootman.Domain
         {
             if (s == null) return "missing";
             if (!Upgrade(s)) return "schema";
-            if (s.Area != FrontLot.AreaId) return "area";
-            if (s.Jobs == null || s.Jobs.Count != FrontLot.Slots.Count) return "jobs";
+            if (!Lots.Playable(s.Area) || !ShopRules.LotUnlocked(s, s.Area)) return "area";
+            if (s.Jobs == null || s.Jobs.Count != Lots.All.Count) return "jobs";
+            if (s.AreaVisits.Count != Areas.Core.Length) return "visits";
+            foreach (var a in Areas.Core)
+            {
+                var v = s.AreaVisits.FirstOrDefault(x => x != null && x.Area == a.Id);
+                if (v == null || v.Visits < 0 || v.EmptyReturns < 0 || v.EmptyReturns > Rules.ReturnGuarantee || !(v.Wait >= 0 && v.Wait <= Rules.SlowArrivalWait)) return "visits";
+                if (!ShopRules.LotUnlocked(s, a.Id) && (v.Visits != 0 || v.EmptyReturns != 0 || v.DepartedEmpty || v.Wait != 0)) return "locked lot visited";
+            }
             if (s.Paid < 0 || s.TipsTotal < 0 || s.Inspections < 0 || s.NextCustomer < 1) return "counters";
             if (s.Level != ShopRules.LevelFor(s)) return "level";
             if (s.RepairsPaid < 0 || s.RepairsPaid > s.Paid || s.RepairsPaid > s.NextCustomer / Rules.CrashEvery) return "repairs";
@@ -403,9 +478,9 @@ namespace Bootman.Domain
             if (s.Credits != ExpectedCredits(s)) return "ledger";
             if (s.TipsTotal > (s.Paid / Rules.TipEvery) * 20 || s.TipsTotal < (s.Paid / Rules.TipEvery) * 10) return "tips";
             if (!(s.Remaining >= 0 && s.Remaining <= Rules.ShiftSeconds)) return "remaining";
-            if (!(s.TrafficWait >= 0 && s.TrafficWait <= Rules.ArrivalWait)) return "traffic";
+            if (!(s.TrafficWait >= 0 && s.TrafficWait <= Rules.SlowArrivalWait)) return "traffic";
             var serials = new HashSet<int>(); int booted = 0, alexBooted = 0; var customers = new HashSet<int>();
-            foreach (var slot in FrontLot.Slots)
+            foreach (var slot in Lots.All)
             {
                 var j = s.Jobs.FirstOrDefault(x => x.SlotId == slot.Id);
                 if (j == null || s.Jobs.Count(x => x.SlotId == slot.Id) != 1) return "slot " + slot.Id;
@@ -416,6 +491,7 @@ namespace Bootman.Domain
                 if (!Enum.IsDefined(typeof(JobStatus), j.Status)) return "status";
                 if (j.Status == JobStatus.Booted)
                 {
+                    if (!ShopRules.LotUnlocked(s, slot.Area)) return "locked lot";
                     if (j.AlexBoots) alexBooted++; else booted++;
                     if (j.Worker == Alex.Id && !(s.Rookie.Pending.Present && s.Rookie.Pending.SlotId == j.SlotId)) return "alex job";
                     var cu = j.Customer;
@@ -436,7 +512,7 @@ namespace Bootman.Domain
             if (s.Arrival.Active)
             {
                 var j = s.Job(s.Arrival.SlotId);
-                if (j == null || j.Status != JobStatus.Vacant || j.Vehicle.Serial != s.Arrival.OldSerial) return "arrival slot";
+                if (j == null || j.Status != JobStatus.Vacant || j.Vehicle.Serial != s.Arrival.OldSerial || Lots.AreaOf(j.SlotId) != s.Arrival.Area) return "arrival slot";
                 var v = s.Arrival.Vehicle;
                 if (v == null || Cases.Get(v.CaseId)?.Eligible != true || v.Serial < 1 || v.Serial >= s.NextSerial || serials.Contains(v.Serial)) return "arrival vehicle";
                 if (!(s.Arrival.Elapsed >= 0 && s.Arrival.Elapsed <= Rules.DriveInSeconds)) return "arrival time";

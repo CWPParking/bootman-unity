@@ -119,7 +119,7 @@ namespace Bootman.Domain
         {
             var r = s.Rookie;
             if (!r.Hired || r.Pending.Present || r.ReportOpen) return new AlexAnswer { Reason = "busy" };
-            var choices = s.Jobs.Where(j => j.Status == JobStatus.Parked && !r.Seen.Contains(Key(j)));
+            var choices = s.JobsIn().Where(j => j.Status == JobStatus.Parked && !r.Seen.Contains(Key(j)));
             var job = id != null ? choices.FirstOrDefault(j => j.SlotId == id) : choices.FirstOrDefault();
             if (job == null) return new AlexAnswer { Reason = "no-cars" };
             if (!PatrolEngine.Inspect(s, job.SlotId)) return new AlexAnswer { Reason = "unavailable" };

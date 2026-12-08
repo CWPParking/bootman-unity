@@ -99,7 +99,7 @@ namespace Bootman.Domain
         public static bool Prepare(GameState s, string id, IRandom rng)
         {
             var job = s.Job(id);
-            if (!s.Started || job == null || job.Worker == Alex.Id || job.Status != JobStatus.Booted || job.Wait > 0) return false;
+            if (!s.Started || job == null || Lots.AreaOf(id) != s.Area || job.Worker == Alex.Id || job.Status != JobStatus.Booted || job.Wait > 0) return false;
             var c = job.Customer;
             if (!c.Present || c.CrashCase || c.NeedsGreeting || RivalTarget(s, id) || c.AppealChecked) return false;
             c.AppealChecked = true; string story = null;

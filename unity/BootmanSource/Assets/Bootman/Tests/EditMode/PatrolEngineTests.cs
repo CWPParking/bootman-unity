@@ -10,7 +10,7 @@ namespace Bootman.Tests
         sealed class FixedRandom : IRandom { readonly double v; public FixedRandom(double v) { this.v = v; } public double Next01() => v; }
 
         static GameState Started() { var s = PatrolEngine.Fresh(); PatrolEngine.StartShift(s); return s; }
-        static string FirstViolation(GameState s) => s.Jobs.First(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible).SlotId;
+        static string FirstViolation(GameState s) => s.JobsIn().First(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible).SlotId;
         static void RunUntilCall(GameState s, IRandom r) { for (int i = 0; i < 40; i++) PatrolEngine.Tick(s, 1, r); }
 
         [Test]
@@ -49,12 +49,12 @@ namespace Bootman.Tests
         public void ValidParkingAndFailedLookupsCanNeverBeBooted()
         {
             var s = Started();
-            foreach (var j in s.Jobs.Where(j => !PatrolEngine.Profile(j).Eligible).ToList())
+            foreach (var j in s.JobsIn().Where(j => !PatrolEngine.Profile(j).Eligible).ToList())
             {
                 Assert.IsTrue(PatrolEngine.Inspect(s, j.SlotId));
                 Assert.IsFalse(PatrolEngine.Install(s, j.SlotId), j.Vehicle.CaseId);
             }
-            Assert.IsTrue(s.Jobs.Any(j => j.Vehicle.CaseId == "unknown"), "lot includes an unable-to-verify case");
+            Assert.IsTrue(s.JobsIn().Any(j => j.Vehicle.CaseId == "unknown"), "lot includes an unable-to-verify case");
             Assert.AreEqual(8, PatrolEngine.Stats(s).Ready);
         }
 
@@ -62,14 +62,14 @@ namespace Bootman.Tests
         public void InventoryCannotExceedCapacityAndEveryRemovalReturnsExactlyTwo()
         {
             var s = Started(); var r = new SystemRandom(3);
-            var violations = s.Jobs.Where(j => PatrolEngine.Profile(j).Eligible).Select(j => j.SlotId).ToList();
+            var violations = s.JobsIn().Where(j => PatrolEngine.Profile(j).Eligible).Select(j => j.SlotId).ToList();
             Assert.GreaterOrEqual(violations.Count, 5);
             int booted = 0;
             foreach (var id in violations) { PatrolEngine.Inspect(s, id); if (PatrolEngine.Install(s, id)) booted++; }
             Assert.AreEqual(4, booted, "eight boots cover four cars");
             Assert.AreEqual(0, PatrolEngine.Stats(s).Ready);
             RunUntilCall(s, r);
-            var first = s.Jobs.First(j => j.Status == JobStatus.Booted).SlotId;
+            var first = s.JobsIn().First(j => j.Status == JobStatus.Booted).SlotId;
             PatrolEngine.Greet(s, first);
             Assert.IsTrue(PatrolEngine.Collect(s, first, r));
             Assert.AreEqual(2, PatrolEngine.Stats(s).Ready);
@@ -81,10 +81,10 @@ namespace Bootman.Tests
             var s = Started(); var r = new SystemRandom(9);
             for (int n = 1; n <= 10; n++)
             {
-                if (!s.Jobs.Any(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible))
+                if (!s.JobsIn().Any(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible))
                 {
                     if (PatrolEngine.CanStartPatrolRound(s)) PatrolEngine.NextPatrolRound(s, r);
-                    for (int i = 0; i < 60 && !s.Jobs.Any(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible); i++) PatrolEngine.Tick(s, 1, r);
+                    for (int i = 0; i < 60 && !s.JobsIn().Any(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible); i++) PatrolEngine.Tick(s, 1, r);
                 }
                 var id = FirstViolation(s);
                 PatrolEngine.Inspect(s, id); Assert.IsTrue(PatrolEngine.Install(s, id));
@@ -177,7 +177,7 @@ namespace Bootman.Tests
         {
             var s = Started(); var r = new SystemRandom(11);
             // Arrange a lot with only legal cars and empty bays (as after the violations were worked).
-            foreach (var j in s.Jobs) if (PatrolEngine.Profile(j).Eligible) { j.Status = JobStatus.Vacant; j.Inspected = false; }
+            foreach (var j in s.JobsIn()) if (PatrolEngine.Profile(j).Eligible) { j.Status = JobStatus.Vacant; j.Inspected = false; }
             Assert.IsNull(PatrolEngine.Validate(s));
             Assert.IsFalse(s.Arrival.Active);
             for (int i = 0; i < 14; i++) PatrolEngine.Tick(s, 1, r);

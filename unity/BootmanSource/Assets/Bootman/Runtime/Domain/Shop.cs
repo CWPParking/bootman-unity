@@ -95,8 +95,8 @@ namespace Bootman.Domain
             new ShopItem("flowers", "Flower garden", 500, "scenery", "A colorful raised flower bed beside this lot."),
             new ShopItem("birdfeeder", "Bird feeder", 500, "scenery", "A little feeder with two visiting birds."),
             new ShopItem("ducks", "Pond ducks", 1000, "scenery", "Two ducks paddle around this lot’s pond."),
-            // Source item id is "xs" (a real energy-drink brand in the web game); shown under a generic name here.
-            new ShopItem("xs", "Energy drink", 150, "boost", "2× walking; 2× work for your next 5 booted cars and 5 collections."),
+            // Source item id is "xs" (a real energy-drink brand in the web game); shown under the original name from docs/DECISIONS.md #14.
+            new ShopItem("xs", "Summit Charge", 150, "boost", "2× walking; 2× work for your next 5 booted cars and 5 collections."),
         };
 
         public static ShopItem Item(string id) { foreach (var i in Items) if (i.Id == id) return i; return null; }

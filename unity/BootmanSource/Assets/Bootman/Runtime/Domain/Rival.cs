@@ -6,7 +6,7 @@ namespace Bootman.Domain
 {
     /// <summary>One queued visit by the rival. TargetSlot is "" until a waiting customer is picked.</summary>
     [Serializable]
-    public class RivalEvent { public int At; public int Spot; public string TargetSlot = ""; public int Serial; public string Stage = "pending"; public float Elapsed; }
+    public class RivalEvent { public int At; public string Area = "front"; public int Spot; public string TargetSlot = ""; public int Serial; public string Stage = "pending"; public float Elapsed; }
 
     public sealed class RivalStage
     {
@@ -86,11 +86,11 @@ namespace Bootman.Domain
         public static bool Targets(GameState s, string slotId) { foreach (var e in s.RivalQueue) if (e.TargetSlot == slotId) return true; return false; }
 
         /// <summary>Called by the collection transaction after a paid collection.</summary>
-        internal static void OnPaid(GameState s, IRandom rng)
+        internal static void OnPaid(GameState s, IRandom rng, string area)
         {
             if (s.Paid % Every != 0) return;
             int spot = Math.Min(Spots - 1, (int)Math.Floor(Math.Max(0, Math.Min(.999999999, rng.Next01())) * Spots));
-            s.RivalQueue.Add(new RivalEvent { At = s.Paid, Spot = spot });
+            s.RivalQueue.Add(new RivalEvent { At = s.Paid, Spot = spot, Area = area });
         }
 
         /// <summary>Picks the waiting customer she approaches (calm customers before upset ones). Null queue = nothing to do;
@@ -98,7 +98,7 @@ namespace Bootman.Domain
         public static RivalEvent AssignTarget(GameState s)
         {
             var e = Current(s); if (e == null || !string.IsNullOrEmpty(e.TargetSlot)) return e;
-            var job = s.Jobs.Where(j => j.Worker != Alex.Id && j.Status == JobStatus.Booted && j.Wait <= 0 && j.Customer.Present && !j.Customer.CrashCase)
+            var job = s.JobsIn(e.Area).Where(j => j.Worker != Alex.Id && j.Status == JobStatus.Booted && j.Wait <= 0 && j.Customer.Present && !j.Customer.CrashCase)
                 .OrderBy(j => j.Customer.Upset ? 1 : 0).FirstOrDefault();
             if (job != null) { e.TargetSlot = job.SlotId; e.Serial = job.Vehicle.Serial; e.Stage = Stages[0].Id; e.Elapsed = 0; s.Revision++; }
             return e;
@@ -131,10 +131,10 @@ namespace Bootman.Domain
             for (int i = 0; i < s.RivalQueue.Count; i++)
             {
                 var e = s.RivalQueue[i]; if (e == null) return "rival event";
-                if (e.At != (s.RivalsCompleted + i + 1) * Every || e.Spot < 0 || e.Spot >= Spots) return "rival event";
+                if (e.At != (s.RivalsCompleted + i + 1) * Every || e.Spot < 0 || e.Spot >= Spots || !Lots.Playable(e.Area)) return "rival event";
                 if (string.IsNullOrEmpty(e.TargetSlot)) { if (e.Stage != "pending" || e.Elapsed != 0 || e.Serial != 0) return "rival pending"; continue; }
                 var job = s.Job(e.TargetSlot); int index = StageIndex(e.Stage);
-                if (i != 0 || job == null || job.Status != JobStatus.Booted || job.Wait > 0 || job.Vehicle.Serial != e.Serial || job.Worker == Alex.Id || index < 0) return "rival target";
+                if (i != 0 || job == null || Lots.AreaOf(e.TargetSlot) != e.Area || job.Status != JobStatus.Booted || job.Wait > 0 || job.Vehicle.Serial != e.Serial || job.Worker == Alex.Id || index < 0) return "rival target";
                 if (!(e.Elapsed >= 0 && e.Elapsed <= Stages[index].Seconds)) return "rival time";
             }
             return null;

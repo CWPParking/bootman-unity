@@ -31,7 +31,7 @@ namespace Bootman.Tests
             return s;
         }
 
-        static string Violation(GameState s) => s.Jobs.First(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible).SlotId;
+        static string Violation(GameState s) => s.JobsIn().First(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible).SlotId;
 
         static void WaitForCall(GameState s, string id, IRandom r)
         {
@@ -51,7 +51,7 @@ namespace Bootman.Tests
         /// <summary>Waits for the next violation to show up (a patrol round early on, an arriving car later).</summary>
         static string NextViolation(GameState s, IRandom r)
         {
-            for (int i = 0; i < 2000 && !s.Jobs.Any(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible); i++)
+            for (int i = 0; i < 2000 && !s.JobsIn().Any(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible); i++)
             {
                 if (s.Remaining <= 0) PatrolEngine.StartShift(s);
                 if (PatrolEngine.CanStartPatrolRound(s)) PatrolEngine.NextPatrolRound(s, r); else PatrolEngine.Tick(s, 1, r);
@@ -70,10 +70,10 @@ namespace Bootman.Tests
             for (int guard = 0; s.Paid < target && guard < 200000; guard++)
             {
                 if (s.Remaining <= 0) PatrolEngine.StartShift(s);
-                foreach (var j in s.Jobs.Where(j => j.Status == JobStatus.Parked && !j.Inspected).ToList()) PatrolEngine.Inspect(s, j.SlotId);
-                foreach (var j in s.Jobs.Where(j => j.Status == JobStatus.Parked).ToList())
-                    if (s.Paid + s.Jobs.Count(x => x.Status == JobStatus.Booted) < target) PatrolEngine.Install(s, j.SlotId); // leave no job half done at the target
-                foreach (var j in s.Jobs.Where(j => j.Status == JobStatus.Booted && j.Wait <= 0).ToList()) if (s.Paid < target) Settle(s, j.SlotId, r);
+                foreach (var j in s.JobsIn().Where(j => j.Status == JobStatus.Parked && !j.Inspected).ToList()) PatrolEngine.Inspect(s, j.SlotId);
+                foreach (var j in s.JobsIn().Where(j => j.Status == JobStatus.Parked).ToList())
+                    if (s.Paid + s.JobsIn().Count(x => x.Status == JobStatus.Booted) < target) PatrolEngine.Install(s, j.SlotId); // leave no job half done at the target
+                foreach (var j in s.JobsIn().Where(j => j.Status == JobStatus.Booted && j.Wait <= 0).ToList()) if (s.Paid < target) Settle(s, j.SlotId, r);
                 var st = PatrolEngine.Stats(s);
                 Assert.GreaterOrEqual(st.Ready, 0); Assert.AreEqual(Rules.Capacity, st.Ready + st.Deployed);
                 Assert.IsNull(PatrolEngine.Validate(s), "save stays valid at paid " + s.Paid);
@@ -358,7 +358,7 @@ namespace Bootman.Tests
         public void AlexAsksAndIsCoachedWithoutBooting()
         {
             var s = WithAlex(out _);
-            string legal = s.Jobs.First(j => j.Vehicle.CaseId == "paid").SlotId, unknown = s.Jobs.First(j => j.Vehicle.CaseId == "unknown").SlotId, bad = Violation(s);
+            string legal = s.JobsIn().First(j => j.Vehicle.CaseId == "paid").SlotId, unknown = s.JobsIn().First(j => j.Vehicle.CaseId == "unknown").SlotId, bad = Violation(s);
             Assert.IsTrue(Alex.Ask(s, legal).Ok); Assert.IsTrue(s.Job(legal).Inspected);
             Assert.AreEqual("busy", Alex.Ask(s, bad).Reason, "one question at a time");
             var a = Alex.Answer(s, true); Assert.IsTrue(a.Ok); Assert.IsFalse(a.Booted); Assert.AreEqual("wrong-yes", s.Rookie.Coaching);
@@ -401,7 +401,7 @@ namespace Bootman.Tests
             var s = WithAlex(out var r); int free = 0, discount = 0, full = 0;
             for (int i = 0; i < 60; i++)
             {
-                if (!s.Jobs.Any(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible && !s.Rookie.Seen.Contains(j.SlotId + ":" + j.Vehicle.Serial)))
+                if (!s.JobsIn().Any(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible && !s.Rookie.Seen.Contains(j.SlotId + ":" + j.Vehicle.Serial)))
                 { for (int t = 0; t < 30; t++) { if (s.Remaining <= 0) PatrolEngine.StartShift(s); PatrolEngine.Tick(s, 1, r); } continue; }
                 var id = AlexBoots(s, r); int credits = s.Credits, paid = s.Paid; var c = s.Job(id).Customer;
                 var res = Alex.Collect(s, r);
@@ -456,7 +456,7 @@ namespace Bootman.Tests
         public void AlexCannotBootMoreThanFourCars()
         {
             var s = WithAlex(out var r); int booted = 0;
-            foreach (var id in s.Jobs.Where(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible).Select(j => j.SlotId).ToList())
+            foreach (var id in s.JobsIn().Where(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible).Select(j => j.SlotId).ToList())
             {
                 Assert.IsTrue(Alex.Ask(s, id).Ok); var a = Alex.Answer(s, true);
                 if (a.Booted) { booted++; s.Rookie.Pending = new AlexPending(); s.Job(id).Worker = ""; } // test shortcut: free Alex for the next car, boots stay his
@@ -614,7 +614,7 @@ namespace Bootman.Tests
             Assert.AreEqual(3, asked.Count, "one request in each hundred booted cars");
             Assert.IsTrue(asked[0] >= 1 && asked[0] <= 100 && asked[1] >= 101 && asked[1] <= 200 && asked[2] >= 201 && asked[2] <= 300, string.Join(",", asked));
             Assert.AreEqual(80, s.Community.Donated); Assert.AreEqual(2, s.Community.Helpers.Count);
-            Assert.AreEqual(s.Paid + s.Jobs.Count(j => j.Status == JobStatus.Booted), s.Community.TotalBooted);
+            Assert.AreEqual(s.Paid + s.JobsIn().Count(j => j.Status == JobStatus.Booted), s.Community.TotalBooted);
             s.Community.Donated = 0; Assert.IsNotNull(PatrolEngine.Validate(s), "donations are part of the wallet ledger");
         }
 
@@ -691,7 +691,7 @@ namespace Bootman.Tests
 
             var a = c.Alex; Assert.IsTrue(a.Unlocked); Assert.IsTrue(a.CanHire); Assert.AreEqual(1500, a.HireCost); Assert.IsFalse(a.CanAsk);
             Assert.IsTrue(c.HireAlex()); Assert.IsFalse(c.HireAlex()); Assert.IsTrue(c.Alex.CanAsk);
-            var legal = s.Jobs.First(j => j.Vehicle.CaseId == "paid").SlotId;
+            var legal = s.JobsIn().First(j => j.Vehicle.CaseId == "paid").SlotId;
             Assert.IsTrue(c.AlexAsk(legal).Ok); Assert.IsTrue(c.Alex.WaitingForAnswer); c.AlexAnswer(true);
             Assert.AreEqual("Hang on, Boss. We do not have a verified violation here.", c.Alex.CoachingText); Assert.IsTrue(c.AlexCloseReport());
             var bad = Violation(s); Assert.IsTrue(c.AlexAsk(bad).Ok); Assert.IsTrue(c.AlexAnswer(true).Booted);
@@ -739,7 +739,7 @@ namespace Bootman.Tests
             Assert.IsTrue(ShopRules.Purchase(s, "pinwheels", 1000, operationId: "buy-pin-1").Ok);
             Assert.AreEqual("duplicate", ShopRules.Purchase(s, "xs", 2000, operationId: "buy-xs-1").Reason);
             Assert.AreEqual(start - 150 - 250, s.Credits); Assert.AreEqual(1, s.Shop.Energy.Purchases.Count);
-            for (int i = 0; i < 150; i++) { var j = s.Jobs.First(x => x.Status == JobStatus.Parked && PatrolEngine.Profile(x).Eligible); PatrolEngine.Inspect(s, j.SlotId); Assert.IsTrue(PatrolEngine.Install(s, j.SlotId, "install-" + i)); j.Status = JobStatus.Parked; j.Wait = 0; }
+            for (int i = 0; i < 150; i++) { var j = s.JobsIn().First(x => x.Status == JobStatus.Parked && PatrolEngine.Profile(x).Eligible); PatrolEngine.Inspect(s, j.SlotId); Assert.IsTrue(PatrolEngine.Install(s, j.SlotId, "install-" + i)); j.Status = JobStatus.Parked; j.Wait = 0; }
             Assert.IsFalse(PatrolEngine.IsReplay(s, "buy-xs-1"), "only the most recent hundred ids are remembered");
             s.Community.TotalBooted = Community.TotalBooted(s); // the loop above un-boots cars by hand
             Assert.LessOrEqual(s.RecentOperations.Count, PatrolEngine.OperationMemory); Assert.IsNull(PatrolEngine.Validate(s));
@@ -783,6 +783,103 @@ namespace Bootman.Tests
             s = Veteran(10); var a = BootOne(s, r); var b = BootOne(s, r); WaitForCall(s, a, r); WaitForCall(s, b, r);
             s.Job(b).Customer.Number = s.Job(a).Customer.Number; s.Job(b).Customer.Upset = s.Job(a).Customer.Upset; s.Job(b).Customer.Greeted = true;
             Assert.IsNotNull(PatrolEngine.Validate(s), "duplicate customer numbers");
+        }
+
+        // ---------------------------------------------------------------- other lots and lot travel
+
+        [Test]
+        public void TownHasFourLotsWithTheWebGameBaysAndStartingCars()
+        {
+            Assert.AreEqual(FrontLot.Slots.Count, Lots.In("front").Count);
+            Assert.AreEqual(11, Lots.In("courtyard").Count, "ten bays and the fire-lane opening");
+            Assert.AreEqual(20, Lots.In("service").Count); Assert.AreEqual(8, Lots.In("market").Count);
+            Assert.AreEqual(Lots.All.Count, Lots.All.Select(x => x.Id).Distinct().Count());
+            CollectionAssert.AreEqual(new[] { "double", "reservedMissing", "accessValid" }, Lots.In("courtyard").Take(3).Select(x => x.Initial.CaseId).ToArray());
+            CollectionAssert.AreEqual(new[] { "accessExpired", "delivery", "unknown" }, Lots.In("service").Take(3).Select(x => x.Initial.CaseId).ToArray());
+            foreach (var slot in Lots.All) Assert.Contains(slot.Initial.CaseId, slot.Zone == "delivery30" ? Cases.Delivery30Refill.ToList() : Cases.ZoneCases[slot.Zone].ToList(), slot.Id);
+            foreach (var area in new[] { "courtyard", "service", "market" })
+                Assert.LessOrEqual(Lots.In(area).Count(x => !x.StartsVacant && x.Initial.CaseId == "fire"), 1, "one fire-lane car per lot");
+            var s = Started(); Assert.IsNull(PatrolEngine.Validate(s)); Assert.AreEqual(Lots.All.Count, s.Jobs.Count);
+            Assert.AreEqual(JobStatus.Vacant, s.Job("courtyard-firelane").Status);
+            Assert.AreEqual(s.Jobs.Count, s.Jobs.Select(j => j.Vehicle.Serial).Distinct().Count());
+            Assert.IsTrue(s.Jobs.All(j => j.Vehicle.Serial < s.NextSerial));
+        }
+
+        [Test]
+        public void LockedLotsCannotBeVisitedAndCarsElsewhereCannotBeWorked()
+        {
+            var r = new SystemRandom(2); var s = Started();
+            var locked = PatrolEngine.VisitLot(s, "courtyard", r); Assert.IsFalse(locked.Changed); Assert.AreEqual("locked", locked.Reason); Assert.AreEqual("front", s.Area);
+            Assert.IsFalse(PatrolEngine.VisitLot(s, "nowhere", r).Changed); Assert.IsFalse(PatrolEngine.VisitLot(s, "front", r).Changed);
+            string far = Lots.In("courtyard")[0].Id; int inspections = s.Inspections;
+            Assert.IsFalse(PatrolEngine.Inspect(s, far)); Assert.IsFalse(PatrolEngine.Install(s, far)); Assert.AreEqual(inspections, s.Inspections);
+
+            s = Veteran(Rules.CourtyardCollections); string near = Violation(s); PatrolEngine.Inspect(s, near); Assert.IsTrue(PatrolEngine.Install(s, near));
+            var went = PatrolEngine.VisitLot(s, "courtyard", r); Assert.IsTrue(went.Changed); Assert.AreEqual("courtyard", s.Area); Assert.AreEqual(1, s.Visit("courtyard").Visits);
+            Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.IsTrue(PatrolEngine.Inspect(s, far)); Assert.IsTrue(PatrolEngine.Install(s, far), "the double-parked courtyard car");
+            WaitForCall(s, near, r); Assert.IsFalse(PatrolEngine.CanCollect(s, near), "the front-lot customer waits until Bootman drives back");
+            Assert.IsFalse(PatrolEngine.Collect(s, near, r)); Assert.AreEqual(4, PatrolEngine.Stats(s).Deployed, "boots in both lots count against the same eight");
+            PatrolEngine.VisitLot(s, "front", r); Settle(s, near, r); Assert.AreEqual(Rules.CourtyardCollections + 1, s.Paid);
+            Assert.IsNull(PatrolEngine.Validate(s));
+            s.Area = "market"; Assert.AreEqual("area", PatrolEngine.Validate(s), "standing in a lot that is not unlocked");
+        }
+
+        [Test]
+        public void ThirdEmptyReturnToALotBringsAViolator()
+        {
+            var r = new SystemRandom(8); var s = Veteran(Rules.CourtyardCollections);
+            foreach (var j in s.JobsIn("courtyard")) { j.Status = JobStatus.Vacant; j.Inspected = true; j.VacantVisits = 50; }
+            foreach (var j in s.JobsIn("front")) if (!PatrolEngine.Profile(j).Eligible) { j.Status = JobStatus.Vacant; j.Inspected = true; j.VacantVisits = 50; }
+            Assert.IsNull(PatrolEngine.Validate(s));
+            for (int trip = 1; trip <= 3; trip++)
+            {
+                Assert.IsEmpty(PatrolEngine.VisitLot(s, "courtyard", r).Arrivals);
+                Assert.AreEqual(trip == 1 ? 0 : trip - 1, s.Visit("courtyard").EmptyReturns);
+                Assert.IsFalse(s.Arrival.Active, "no guaranteed car before the third empty return");
+                PatrolEngine.VisitLot(s, "front", r); Assert.AreEqual(0, s.Visit("front").EmptyReturns, "the front lot still has work");
+            }
+            PatrolEngine.VisitLot(s, "courtyard", r);
+            Assert.IsTrue(s.Arrival.Active); Assert.AreEqual("courtyard", s.Arrival.Area); Assert.IsNull(PatrolEngine.Validate(s));
+            string slot = s.Arrival.SlotId; PatrolEngine.Tick(s, Rules.DriveInSeconds, r);
+            Assert.AreEqual(JobStatus.Parked, s.Job(slot).Status); Assert.IsTrue(PatrolEngine.Profile(s.Job(slot)).Eligible);
+            Assert.AreEqual(0, s.Visit("courtyard").EmptyReturns); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void ReturningToALotRefillsSpacesThatEmptiedAndKeepsItsArrivalClock()
+        {
+            var r = new SystemRandom(3); var s = Veteran(Rules.CourtyardCollections);
+            var bay = s.Job(Lots.In("courtyard")[5].Id); int oldSerial = bay.Vehicle.Serial; bay.Status = JobStatus.Vacant; bay.Inspected = true; bay.VacantVisits = 1;
+            Assert.IsEmpty(PatrolEngine.VisitLot(s, "courtyard", r).Arrivals, "the space sits out one visit first");
+            s.TrafficWait = 7; PatrolEngine.VisitLot(s, "front", r); Assert.AreEqual(7f, s.Visit("courtyard").Wait); Assert.AreEqual(0f, s.TrafficWait);
+            var back = PatrolEngine.VisitLot(s, "courtyard", r);
+            CollectionAssert.AreEqual(new[] { bay.SlotId }, back.Arrivals); Assert.AreEqual(JobStatus.Parked, bay.Status); Assert.AreNotEqual(oldSerial, bay.Vehicle.Serial);
+            Assert.AreEqual(JobStatus.Vacant, s.Job("courtyard-firelane").Status, "the fire-lane opening only fills from traffic");
+            Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.AreEqual(Rules.ArrivalWait, PatrolEngine.ArrivalWait(s));
+            s.FastPass.Active = true; Assert.AreEqual(Rules.SlowArrivalWait, PatrolEngine.ArrivalWait(s), "three or more open lots slow arrivals down");
+        }
+
+        [Test]
+        public void FrontLotOnlySavesGainTheOtherLotsOnLoad()
+        {
+            var r = new SystemRandom(5); var s = Started(); PlayUntilPaid(s, 4, r); int credits = s.Credits, next = s.NextSerial;
+            s.Jobs.RemoveAll(j => Lots.AreaOf(j.SlotId) != "front"); s.AreaVisits.Clear(); s.Schema = 2; // what a schema-2 file holds
+            Assert.IsNull(PatrolEngine.Validate(s)); Assert.AreEqual(Rules.SaveSchema, s.Schema);
+            Assert.AreEqual(Lots.All.Count, s.Jobs.Count); Assert.AreEqual(credits, s.Credits); Assert.AreEqual(4, s.Paid);
+            Assert.AreEqual(next + Lots.All.Count - FrontLot.Slots.Count, s.NextSerial, "new cars take fresh serials");
+            s.Jobs.RemoveAt(s.Jobs.Count - 1); Assert.IsNotNull(PatrolEngine.Validate(s), "a current save with a missing space is rejected, not patched");
+        }
+
+        [Test]
+        public void LotTravelCommandSavesAndListsLots()
+        {
+            var s = Veteran(Rules.CourtyardCollections); int saves = 0; var c = Commands(s, new SystemRandom(1), () => saves++);
+            var rows = c.LotRows(); Assert.AreEqual(4, rows.Count);
+            Assert.IsTrue(rows.Single(x => x.area.Id == "front").here); Assert.IsTrue(rows.Single(x => x.area.Id == "courtyard").unlocked); Assert.IsFalse(rows.Single(x => x.area.Id == "service").unlocked);
+            Assert.AreEqual("locked", c.VisitLot("service").Reason); Assert.AreEqual(0, saves);
+            Assert.IsTrue(c.VisitLot("courtyard").Changed); Assert.AreEqual(1, saves); Assert.AreEqual("courtyard", c.Area);
         }
     }
 }
