@@ -22,14 +22,14 @@ namespace Bootman.Domain
     /// <summary>
     /// Every tunable number of Red Door Beer Pong: table and cup geometry, launch model, bounce physics, timing and aim
     /// assistance. The table is game-scale (a pub table, not a folding table); cup and ball keep the proportions of a
-    /// real 95 mm party cup and 40 mm ball (opening = 2.5 ball diameters). Nothing here is random.
+    /// real party cup and ball, slightly favouring a small ball so it reads right in Bootman's hand (opening = 3 ball diameters). Nothing here is random.
     /// </summary>
     public sealed class PongTuning
     {
         public string Name = "Standard";
         // geometry
         public double TableHalfWidth = .98, TableNear = -.15, TableFar = 3.35, RailHeight = .06;
-        public double CupTopRadius = .10, CupBottomRadius = .07, CupHeight = .26, BallRadius = .04;
+        public double CupTopRadius = .10, CupBottomRadius = .07, CupHeight = .26, BallRadius = .032;
         public double ReleaseHeight = .46;          // ball centre above the felt when it leaves the hand, at (0, 0)
         // launch: power sets how far down the table the open arc would cross the rim plane; loft is fixed
         public double MaxAngle = 22, MinRange = .8, RangeSpan = 2.05, LoftDegrees = 58;

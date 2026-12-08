@@ -20,7 +20,8 @@ namespace Bootman.Game
         public const float AimPadRadius = 64;      // panel units round the ball that start a pull
 
         UIDocument _doc;
-        VisualElement _root, _drag, _banner, _overlay, _bottom, _aimPad, _cancel;
+        VisualElement _root, _drag, _banner, _overlay, _bottom, _aimPad, _cancel, _guide, _guideFill; readonly VisualElement[] _guideTicks = new VisualElement[5];
+        public const float GuideLength = 170;      // panel units of pull for 100% power (PongGame.PullBack / BeerPongDirector.PullScale)
         Label _time, _cups, _shots, _distance, _power, _distanceChip, _bannerText, _bannerSub, _hint;
         Button _throw, _mute;
         bool _dragging; int _pointer = -1; Vector2 _start, _padCentre; bool _padOn; int _lastKeyFrame = -1;
@@ -93,6 +94,19 @@ namespace Bootman.Game
             });
             _root.Add(_aimPad);
 
+            // Pull-back guide: a restrained glowing track from the ball along the pull, a tick every 20% of power.
+            _guide = S(new VisualElement { pickingMode = PickingMode.Ignore, name = "pong-pull-guide" }, s => { s.position = Position.Absolute; s.width = 0; s.height = 0; s.display = DisplayStyle.None; });
+            _guide.Add(S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = -4; s.top = 0; s.width = 8; s.height = GuideLength; Radius(s, 4); s.backgroundColor = new Color(1f, .82f, .3f, .2f); }));
+            _guideFill = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = -4; s.top = 0; s.width = 8; s.height = 0; Radius(s, 4); s.backgroundColor = new Color(1f, .82f, .3f, .85f); });
+            _guide.Add(_guideFill);
+            for (int i = 0; i < _guideTicks.Length; i++)
+            {
+                bool end = i == _guideTicks.Length - 1; float w = end ? 26 : 16;
+                _guideTicks[i] = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = -w / 2; s.width = w; s.height = 2; s.backgroundColor = Cream; });
+                _guideTicks[i].style.top = GuideLength * (i + 1) / _guideTicks.Length - 1; _guide.Add(_guideTicks[i]);
+            }
+            _root.Add(_guide);
+
             // Title plate
             var title = PlateBox(); title.style.position = Position.Absolute; title.style.left = 8; title.style.top = 8; title.style.flexDirection = FlexDirection.Row; title.style.alignItems = Align.Center;
             var left = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.alignItems = Align.Center; s.paddingRight = 8; s.borderRightWidth = 1; s.borderRightColor = Brass; });
@@ -111,7 +125,7 @@ namespace Bootman.Game
             // Shot feedback: a centred plate under the top plates. Both lines live inside the plate, so wrapped text
             // can never spill outside it.
             var bannerRow = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 64; s.alignItems = Align.Center; });
-            _banner = PlateBox(6, 16); _banner.style.maxWidth = new Length(70, LengthUnit.Percent); _banner.style.alignItems = Align.Center;
+            _banner = PlateBox(6, 16); _banner.style.backgroundColor = new Color(.04f, .1f, .14f, 1f);   // fully opaque: it passes over the neon sign _banner.style.maxWidth = new Length(70, LengthUnit.Percent); _banner.style.alignItems = Align.Center;
             _bannerText = L("", 22, Brass, true); _bannerText.style.unityTextAlign = TextAnchor.MiddleCenter; _bannerText.name = "pong-banner-text"; _banner.Add(_bannerText);
             _bannerSub = L("", 12, Cream, true); _bannerSub.style.unityTextAlign = TextAnchor.MiddleCenter; _bannerSub.style.whiteSpace = WhiteSpace.Normal; _bannerSub.style.marginTop = 2; _banner.Add(_bannerSub);
             _banner.style.display = DisplayStyle.None; _banner.name = "pong-banner";
@@ -266,7 +280,7 @@ namespace Bootman.Game
         {
             if (screen == null || !ToPanel(screen.Value, out var p)) { _distanceChip.style.display = DisplayStyle.None; return; }
             _distanceChip.style.display = DisplayStyle.Flex; _distanceChip.text = text;
-            _distanceChip.style.left = p.x + 14; _distanceChip.style.top = p.y - 34;
+            _distanceChip.style.left = p.x + 44; _distanceChip.style.top = p.y - 78;   // up and to the right, clear of the rack
         }
         public string DistanceChipText => _distanceChip.style.display == DisplayStyle.Flex ? _distanceChip.text : null;
 
@@ -280,10 +294,25 @@ namespace Bootman.Game
             _aimPad.style.opacity = pulling ? .45f : 1f;
         }
 
+        /// <summary>Shows the pull-back guide from the aim pad along the current pull (panel units, y down).</summary>
+        public void SetPullGuide(bool on, Vector2 pull, float power, bool deadZone)
+        {
+            GuideVisible = on;
+            if (!on || !_padOn) { _guide.style.display = DisplayStyle.None; return; }
+            _guide.style.display = DisplayStyle.Flex; _guide.style.left = _padCentre.x; _guide.style.top = _padCentre.y;
+            float deg = pull.magnitude > 4 ? Mathf.Atan2(-pull.x, Mathf.Max(pull.y, 1f)) * Mathf.Rad2Deg : 0;
+            _guide.style.rotate = new Rotate(new Angle(deg, AngleUnit.Degree));
+            _guideFill.style.height = Mathf.Max(4, GuideLength * power);
+            _guideFill.style.backgroundColor = deadZone ? new Color(1f, .5f, .4f, .6f) : new Color(1f, .82f, .3f, .85f);
+            for (int i = 0; i < _guideTicks.Length; i++)
+                _guideTicks[i].style.backgroundColor = power >= (i + 1) / (float)_guideTicks.Length - 1e-4f ? Brass : new Color(Cream.r, Cream.g, Cream.b, .45f);
+        }
+        public bool GuideVisible { get; private set; }
+
         public void SetPlayVisible(bool on)
         {
             _bottom.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
-            if (!on) { _distanceChip.style.display = DisplayStyle.None; _cancel.style.display = DisplayStyle.None; _padOn = false; _aimPad.style.display = DisplayStyle.None; CancelDrag(); }
+            if (!on) { _guide.style.display = DisplayStyle.None; GuideVisible = false; _distanceChip.style.display = DisplayStyle.None; _cancel.style.display = DisplayStyle.None; _padOn = false; _aimPad.style.display = DisplayStyle.None; CancelDrag(); }
         }
 
         // ---------------------------------------------------------------- overlays

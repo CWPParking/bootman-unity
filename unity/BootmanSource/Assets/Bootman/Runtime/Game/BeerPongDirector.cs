@@ -23,8 +23,8 @@ namespace Bootman.Game
     {
         public const string GameId = "pong";
         public const float PullScale = .5f;         // panel units -> pull units (full power = 170 panel units of pull)
-        const int DotCount = 40, TrailCount = 14, SparkCount = 8, TickCount = 5;
-        const float GuideLength = .6f, FollowEnd = .4f, PickUp = .75f, ReturnEnd = 1.05f;
+        const int DotCount = 40, TrailCount = 14, SparkCount = 8;
+        const float FollowEnd = .4f, PickUp = .75f, ReturnEnd = 1.05f;
         public static string RecordsDirOverride;    // tests use a temp folder
         public static PongTuning TuningOverride;    // tests / tuning sessions; null = the player's chosen mode
 
@@ -38,8 +38,8 @@ namespace Bootman.Game
         PongGame _g; PongPreview _preview;
         Camera _cam; V.Built _room; PersonView _bootman; BeerPongHud _hud;
         Transform _ball, _handBall; LineRenderer _trail; readonly Vector3[] _trailPts = new Vector3[TrailCount]; int _trailN;
-        GameObject _shadow, _landRing, _targetGlow, _guideTrack, _guideFill, _scoreRing;
-        readonly GameObject[] _cleared = new GameObject[6], _ticks = new GameObject[TickCount], _sparks = new GameObject[SparkCount];
+        GameObject _shadow, _landRing, _targetGlow, _scoreRing;
+        readonly GameObject[] _cleared = new GameObject[6], _sparks = new GameObject[SparkCount];
         readonly Transform[] _dots = new Transform[DotCount];
         Vector3[] _patronBase;
         static readonly Color Gold = new Color(1f, .82f, .25f, 1f), GoldSoft = new Color(1f, .82f, .3f, .28f), Pale = new Color(1f, .95f, .78f, .8f);
@@ -73,7 +73,7 @@ namespace Bootman.Game
         public Vector3 DotLocal(int i) => _dots[i].localPosition;
         public int PreviewDotCount => DotCount;
         public bool CupVisible(int i) => _room.Cups[i].activeSelf;
-        public bool GuideVisible => _guideTrack.activeSelf;
+        public bool GuideVisible => _hud.GuideVisible;
         public bool TrailVisible => _trail.enabled && _trail.positionCount > 1;
         /// <summary>How far the visible ball moved on the frame it left the hand, and that frame's length. A teleport
         /// would show up as a jump far larger than launch speed x frame time.</summary>
@@ -150,11 +150,6 @@ namespace Bootman.Game
             _scoreRing = BeerPongArt.FlatDecal("ScoreRing", transform, Vector3.zero, Vector2.one * .3f, BeerPongArt.Ring, Gold, 4);
             _scoreRing.SetActive(false);
             for (int i = 0; i < SparkCount; i++) { _sparks[i] = BeerPongArt.Billboard("ScoreSparkle", transform, Vector3.zero, Vector2.one * .05f, BeerPongArt.SoftDisc, Gold, 5); _sparks[i].SetActive(false); }
-
-            // Pull-back guide: a restrained glowing track behind the release point with a tick every 20% of power.
-            _guideTrack = BeerPongArt.FlatDecal("PullGuideTrack", transform, Vector3.zero, new Vector2(.12f, GuideLength), BeerPongArt.Band, GoldSoft, 2);
-            _guideFill = BeerPongArt.FlatDecal("PullGuideFill", transform, Vector3.zero, new Vector2(.12f, GuideLength), BeerPongArt.Band, new Color(1f, .8f, .3f, .8f), 3);
-            for (int i = 0; i < TickCount; i++) _ticks[i] = BeerPongArt.FlatDecal("PullGuideTick", transform, Vector3.zero, new Vector2(i == TickCount - 1 ? .16f : .1f, .012f), Texture2D.whiteTexture, Pale, 4);
 
             for (int i = 0; i < 6; i++)
             {
@@ -407,7 +402,7 @@ namespace Bootman.Game
 
         /// <summary>Where the held ball sits for a given wind-up (0 = idle with the ball, 1 = fully drawn back): behind
         /// and below the release point along the aim, so the forward sweep ends on the release point moving up and out.</summary>
-        Vector3 HoldPoint(float wind) => V.W(_g.ReleasePoint) - AimDir * (.07f + .17f * wind) - Vector3.up * (.05f + .15f * wind);
+        Vector3 HoldPoint(float wind) => V.W(_g.ReleasePoint) - AimDir * (.06f + .36f * wind) - Vector3.up * (.04f + .12f * wind);
 
         void UpdateHand(float dt)
         {
@@ -443,7 +438,7 @@ namespace Bootman.Game
             _handBall.gameObject.SetActive(inHand);
             _handBall.localPosition = _handPos;
 
-            _bootman.PoseThrow(Mathf.Clamp01(_wind + (_g.State == PongState.Throwing ? .3f : 0)) * .25f, body * .5f);
+            _bootman.PoseThrow(Mathf.Clamp01(_wind + (_g.State == PongState.Throwing ? .3f : 0)) * .6f, body * .5f);
             _bootman.transform.localRotation = Quaternion.Euler(0, 24 + (float)_g.Angle * .5f, 0);
             if (_armIk == null) return;
             // the wrist sits just behind and under the ball
@@ -534,23 +529,8 @@ namespace Bootman.Game
             _targetGlow.SetActive(target >= 0);
             if (target >= 0) _targetGlow.transform.localPosition = new Vector3((float)PongGame.Cups[target].X, V.TableTop + .009f, (float)PongGame.Cups[target].Y);
 
-            // Pull-back guide with power ticks, drawn behind the release point opposite the aim
-            bool guide = _g.Dragging;
-            _guideTrack.SetActive(guide); _guideFill.SetActive(guide); foreach (var k in _ticks) k.SetActive(guide);
-            if (!guide) return;
-            float yaw = (float)_g.Angle, power = (float)_g.Power; var back = Quaternion.Euler(0, yaw, 0) * Vector3.back;
-            var rot = Quaternion.Euler(0, yaw, 0) * Quaternion.Euler(90, 0, 0);
-            var origin = new Vector3(0, V.TableTop + V.RailHeight + .02f, .1f);
-            _guideTrack.transform.localPosition = origin + back * (GuideLength / 2); _guideTrack.transform.localRotation = rot;
-            float fill = Mathf.Max(.02f, GuideLength * power);
-            _guideFill.transform.localPosition = origin + back * (fill / 2) + Vector3.up * .002f; _guideFill.transform.localRotation = rot; _guideFill.transform.localScale = new Vector3(.12f, fill, 1);
-            BeerPongArt.SetTint(_guideFill, _g.InDeadZone ? new Color(1f, .5f, .4f, .5f) : new Color(1f, .8f, .3f, .8f));
-            for (int i = 0; i < TickCount; i++)
-            {
-                float frac = (i + 1) / (float)TickCount;
-                _ticks[i].transform.localPosition = origin + back * (GuideLength * frac) + Vector3.up * .004f; _ticks[i].transform.localRotation = rot;
-                BeerPongArt.SetTint(_ticks[i], power >= frac - 1e-4f ? Gold : new Color(1f, .95f, .78f, .45f));
-            }
+            // Pull-back guide with power ticks, drawn on the HUD from the ball along the pull
+            _hud.SetPullGuide(_g.Dragging, new Vector2((float)_g.PullX, (float)_g.PullY) / PullScale, (float)_g.Power, _g.InDeadZone);
         }
 
         // ---------------------------------------------------------------- cups, celebration, crowd
