@@ -1,0 +1,462 @@
+using System;
+using System.Collections.Generic;
+using Bootman.Domain;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Bootman.Game.Ui
+{
+    public enum MenuScreen { Shop, Gear, Alex, Phone, Today, Settings }
+
+    /// <summary>What the menus need from the patrol. Every purchase or choice goes straight to the domain rules
+    /// (ShopRules, EquipmentRules, Alex, Community); the menus hold no game state of their own.</summary>
+    public sealed class MenuContext
+    {
+        public Func<GameState> State;
+        /// <summary>Real wall-clock milliseconds (upgrade and energy-drink timers), never the pausable game clock.</summary>
+        public Func<long> NowMs = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        /// <summary>Called after any committed change so the patrol can save and refresh its HUD.</summary>
+        public Action Changed;
+        public Action<string, Color> Toast;
+        public Func<string> Area = () => FrontLot.AreaId;
+        public Func<DateTime> Today = () => DateTime.Now;
+    }
+
+    /// <summary>
+    /// Menu screens for rules that already exist: shop, equipment upgrades with timers, Alex, phone (community requests
+    /// and Boot Girl sightings), today's tally and settings, opened from a toolbar. Built in code with UI Toolkit in the
+    /// web game's style (navy cards, teal borders, cream text, gold and green buttons).
+    /// Wiring (integration lead): var menus = new GameMenus(hudRoot, ctx); call menus.Tick() from Update while
+    /// patrolling; treat menus.IsOpen like Hud.OverlayVisible; menus.SetVisible(false) on the landing screen and in
+    /// mini games. NOT YET RUN IN UNITY: layout is compile-checked only.
+    /// </summary>
+    public sealed class GameMenus
+    {
+        static Color Navy => Hud.Navy; static Color Deep => Hud.NavyDeep; static Color Teal => Hud.Teal; static Color Cream => Hud.Cream;
+        static Color Gold => Hud.Gold; static Color Green => Hud.Green; static Color Red => Hud.Red; static Color Muted => Hud.Muted;
+        static readonly Color CardBg = new Color(.09f, .22f, .30f), Track = new Color(.04f, .12f, .17f);
+
+        readonly MenuContext _ctx; readonly VisualElement _root, _toolbar, _modal, _body; readonly Label _title, _wallet;
+        readonly Dictionary<MenuScreen, Button> _tools = new Dictionary<MenuScreen, Button>();
+        readonly Dictionary<MenuScreen, VisualElement> _badges = new Dictionary<MenuScreen, VisualElement>();
+        readonly List<Action> _live = new List<Action>();   // per-frame updaters of the open screen (timers, progress bars)
+        string _gearOwner = EquipmentRules.Bootman; long _seenRevision = -1; float _nextTick;
+
+        public VisualElement Toolbar => _toolbar;
+        public bool IsOpen { get; private set; }
+        public MenuScreen Current { get; private set; }
+        public event Action<bool> OpenChanged;
+
+        GameState S => _ctx.State();
+
+        public GameMenus(VisualElement root, MenuContext ctx)
+        {
+            _root = root; _ctx = ctx;
+
+            // Toolbar: a rail of cream buttons down the left edge, clear of the vehicle sheet and the bottom buttons
+            _toolbar = Hud.S(new VisualElement { name = "menu-toolbar", pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = 8; s.top = 104; s.flexDirection = FlexDirection.Column; });
+            foreach (var (screen, label) in new[] { (MenuScreen.Shop, "SHOP"), (MenuScreen.Gear, "GEAR"), (MenuScreen.Alex, "ALEX"), (MenuScreen.Phone, "PHONE"), (MenuScreen.Today, "TODAY"), (MenuScreen.Settings, "SET") })
+            {
+                var sc = screen;
+                var b = new Button(() => Open(sc)) { text = label, name = "menu-" + label.ToLowerInvariant() };
+                Hud.S(b, s => { s.width = 58; s.height = 44; s.marginBottom = 6; s.marginLeft = 0; s.backgroundColor = Cream; s.color = Deep; s.fontSize = 12; s.unityFontStyleAndWeight = FontStyle.Bold; Hud.Radius(s, 12); Hud.Border(s, 2, Teal); Hud.Pad(s, 0, 0); });
+                var badge = Hud.S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.right = -4; s.top = -4; s.width = 14; s.height = 14; s.backgroundColor = Red; Hud.Radius(s, 7); Hud.Border(s, 2, Cream); s.display = DisplayStyle.None; });
+                b.Add(badge); _toolbar.Add(b); _tools[sc] = b; _badges[sc] = badge;
+            }
+            _root.Add(_toolbar);
+
+            // Modal: dimmed backdrop, one card with header, scrolling body
+            _modal = Hud.S(new VisualElement { name = "menu-modal" }, s => { s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0; s.backgroundColor = new Color(0, 0, 0, .55f); s.alignItems = Align.Center; s.justifyContent = Justify.Center; s.display = DisplayStyle.None; });
+            var card = Hud.S(new VisualElement { name = "menu-card" }, s => { s.backgroundColor = Navy; Hud.Radius(s, 18); Hud.Border(s, 2, Teal); Hud.Pad(s, 12, 14); s.width = Length.Percent(94); s.maxWidth = 520; s.height = Length.Percent(84); });
+            var head = Hud.S(new VisualElement(), s => { s.flexDirection = FlexDirection.Row; s.alignItems = Align.Center; s.marginBottom = 8; s.flexShrink = 0; });
+            _title = Hud.L("", 22, Gold, true); _title.style.flexGrow = 1;
+            _wallet = Hud.L("", 14, Cream, true);
+            Hud.S(_wallet, s => { s.backgroundColor = Deep; Hud.Radius(s, 10); Hud.Pad(s, 5, 10); s.marginRight = 8; });
+            var close = new Button(Close) { text = "X", name = "menu-close" };
+            Hud.S(close, s => { s.width = 40; s.height = 40; s.backgroundColor = Teal; s.color = Color.white; s.fontSize = 16; s.unityFontStyleAndWeight = FontStyle.Bold; Hud.Radius(s, 12); Hud.Border(s, 0, Teal); s.marginLeft = 0; s.marginRight = 0; });
+            head.Add(_title); head.Add(_wallet); head.Add(close); card.Add(head);
+            var scroll = new ScrollView(ScrollViewMode.Vertical) { name = "menu-scroll" }; scroll.style.flexGrow = 1;
+            _body = scroll.contentContainer; card.Add(scroll);
+            _modal.Add(card); _root.Add(_modal);
+            _modal.RegisterCallback<PointerDownEvent>(e => { if (e.target == _modal) Close(); }); // tap outside the card closes
+            UpdateBadges();
+        }
+
+        public void SetVisible(bool on) { _toolbar.style.display = on ? DisplayStyle.Flex : DisplayStyle.None; if (!on) Close(); }
+
+        public void Open(MenuScreen screen)
+        {
+            Current = screen; bool was = IsOpen; IsOpen = true; _modal.style.display = DisplayStyle.Flex; _modal.BringToFront();
+            Rebuild();
+            if (!was) OpenChanged?.Invoke(true);
+        }
+
+        public void Close()
+        {
+            if (!IsOpen) return;
+            IsOpen = false; _modal.style.display = DisplayStyle.None; _live.Clear(); OpenChanged?.Invoke(false);
+        }
+
+        /// <summary>Call every frame while the patrol HUD is showing. Timers refresh four times a second; the open
+        /// screen is rebuilt when the game state changed underneath it.</summary>
+        public void Tick()
+        {
+            if (Time.unscaledTime < _nextTick) return;
+            _nextTick = Time.unscaledTime + .25f;
+            var s = S; if (s == null) return;
+            UpdateBadges();
+            if (!IsOpen) return;
+            if (s.Revision != _seenRevision) Rebuild(); else foreach (var f in _live) f();
+            _wallet.text = MenuText.Credits(s.Credits);
+        }
+
+        void UpdateBadges()
+        {
+            var s = _ctx.State?.Invoke(); if (s == null) return;
+            long now = _ctx.NowMs();
+            bool gear = false; foreach (var e in s.Equipment.Entries) if (e.Pending && now >= e.ReadyAt) gear = true;
+            var req = Community.Current(s);
+            Badge(MenuScreen.Gear, gear);
+            Badge(MenuScreen.Alex, s.Rookie.ReportOpen || Alex.Unlocked(s) && !s.Rookie.Hired);
+            Badge(MenuScreen.Phone, req != null && req.Stage == "asking" || Rival.Current(s) != null);
+            Badge(MenuScreen.Shop, ShopRules.EnergyIntroAvailable(s));
+        }
+        void Badge(MenuScreen m, bool on) { _badges[m].style.display = on ? DisplayStyle.Flex : DisplayStyle.None; }
+
+        // ------------------------------------------------------------------ building blocks
+
+        void Rebuild()
+        {
+            var s = S; _seenRevision = s.Revision; _live.Clear(); _body.Clear();
+            _wallet.text = MenuText.Credits(s.Credits);
+            switch (Current)
+            {
+                case MenuScreen.Shop: _title.text = "SHOP"; BuildShop(s); break;
+                case MenuScreen.Gear: _title.text = "EQUIPMENT"; BuildGear(s); break;
+                case MenuScreen.Alex: _title.text = "ALEX"; BuildAlex(s); break;
+                case MenuScreen.Phone: _title.text = "PHONE"; BuildPhone(s); break;
+                case MenuScreen.Today: _title.text = "TODAY"; BuildToday(s); break;
+                default: _title.text = "SETTINGS"; BuildSettings(); break;
+            }
+        }
+
+        void Done(string toast, Color? color = null) { _ctx.Toast?.Invoke(toast, color ?? Cream); _ctx.Changed?.Invoke(); Rebuild(); }
+        void Refuse(string why) { _ctx.Toast?.Invoke(why, Cream); }
+
+        VisualElement Card(string title, string subtitle = null, string tag = null)
+        {
+            var c = Hud.S(new VisualElement(), s => { s.backgroundColor = CardBg; Hud.Radius(s, 14); Hud.Pad(s, 10, 12); s.marginBottom = 8; Hud.Border(s, 1, new Color(Teal.r, Teal.g, Teal.b, .6f)); });
+            var row = Hud.S(new VisualElement(), s => { s.flexDirection = FlexDirection.Row; s.alignItems = Align.Center; });
+            var t = Hud.L(title, 16, Cream, true); t.style.flexGrow = 1; t.style.flexShrink = 1; row.Add(t);
+            if (tag != null) row.Add(Hud.S(Hud.L(tag, 11, Deep, true), s => { s.backgroundColor = Gold; Hud.Radius(s, 8); Hud.Pad(s, 2, 7); s.flexShrink = 0; }));
+            c.Add(row);
+            if (!string.IsNullOrEmpty(subtitle)) c.Add(Hud.S(Hud.L(subtitle, 13, Muted), s => s.marginTop = 3));
+            _body.Add(c); return c;
+        }
+
+        void Section(string text) => _body.Add(Hud.S(Hud.L(text.ToUpperInvariant(), 12, Gold, true), s => { s.marginTop = 6; s.marginBottom = 5; }));
+        static Label Note(VisualElement card, string text, Color? c = null) { var l = Hud.S(Hud.L(text, 13, c ?? Cream), s => s.marginTop = 5); card.Add(l); return l; }
+
+        static Button Btn(VisualElement card, string label, ButtonStyle style, bool enabled, Action onClick)
+        { var b = Hud.MakeButton(new SheetButton { Label = label, Style = style, Enabled = enabled, OnClick = onClick }); card.Add(b); return b; }
+
+        /// <summary>Progress bar; returns a setter taking 0..1.</summary>
+        static Action<float> Bar(VisualElement card, Color fill)
+        {
+            var track = Hud.S(new VisualElement(), s => { s.height = 12; s.backgroundColor = Track; Hud.Radius(s, 6); s.marginTop = 6; s.overflow = Overflow.Hidden; });
+            var f = Hud.S(new VisualElement(), s => { s.height = Length.Percent(100); s.width = Length.Percent(0); s.backgroundColor = fill; Hud.Radius(s, 6); });
+            track.Add(f); card.Add(track);
+            return v => f.style.width = Length.Percent(Mathf.Clamp01(v) * 100);
+        }
+
+        static void Stat(VisualElement card, string caption, string value)
+        {
+            var row = Hud.S(new VisualElement(), s => { s.flexDirection = FlexDirection.Row; s.marginTop = 4; });
+            var c = Hud.L(caption, 13, Muted); c.style.flexGrow = 1; row.Add(c); row.Add(Hud.L(value, 14, Cream, true)); card.Add(row);
+        }
+
+        /// <summary>Row of choice chips; the selected one is gold.</summary>
+        static void Choices(VisualElement card, IEnumerable<(string label, bool selected, Action pick)> options)
+        {
+            var row = Hud.S(new VisualElement(), s => { s.flexDirection = FlexDirection.Row; s.flexWrap = Wrap.Wrap; s.marginTop = 6; });
+            foreach (var o in options)
+            {
+                var pick = o.pick; var b = new Button(() => pick()) { text = o.label };
+                bool sel = o.selected;
+                Hud.S(b, s => { s.backgroundColor = sel ? Gold : Deep; s.color = sel ? Deep : Cream; s.fontSize = 13; s.unityFontStyleAndWeight = FontStyle.Bold; Hud.Radius(s, 10); Hud.Pad(s, 7, 12); Hud.Border(s, 1, sel ? Gold : Teal); s.marginLeft = 0; s.marginRight = 6; s.marginTop = 4; s.minHeight = 36; });
+                row.Add(b);
+            }
+            card.Add(row);
+        }
+
+        // ------------------------------------------------------------------ shop
+
+        void Buy(string id)
+        {
+            var s = S; var r = ShopRules.Purchase(s, id, _ctx.NowMs(), _ctx.Area(), "shop:" + id + ":" + s.Revision);
+            if (r.Ok) Done(r.Item.Name + " bought.", Gold);
+            else Refuse(MenuText.ShopReason(r.Reason, ShopRules.Item(id), r.NextAt > 0 ? r.NextAt - _ctx.NowMs() : 0));
+        }
+
+        void BuildShop(GameState s)
+        {
+            string area = _ctx.Area(); var areaDef = Areas.Get(area);
+            // Energy drink
+            Section("Boost");
+            var xs = ShopRules.Item("xs"); var energy = s.Shop.Energy;
+            var drink = Card(xs.Name, xs.Description, MenuText.Credits(xs.Price));
+            if (energy.BootsRemaining > 0 || energy.CollectionsRemaining > 0) Note(drink, "Active: " + energy.BootsRemaining + " boosted installs and " + energy.CollectionsRemaining + " boosted collections left.", Gold);
+            var avail = Note(drink, "");
+            var buyDrink = Btn(drink, "BUY ENERGY DRINK", ButtonStyle.Gold, true, () => Buy("xs"));
+            Action liveDrink = () =>
+            {
+                var st = S; var a = ShopRules.EnergyAvailable(st, _ctx.NowMs());
+                avail.text = a.Remaining > 0 ? a.Remaining + " of " + ShopRules.EnergyDailyLimit + " left today." : "Daily limit reached. Next one in " + MenuText.Duration(a.NextAt - a.Clock) + ".";
+                buyDrink.SetEnabled(a.Remaining > 0 && st.Credits >= xs.Price);
+            };
+            liveDrink(); _live.Add(liveDrink);
+
+            Section("Lots");
+            foreach (var item in ShopRules.Items)
+            {
+                if (item.Kind != "lot") continue;
+                bool open = ShopRules.LotUnlocked(s, item.Id);
+                var c = Card(item.Name, item.Description, open ? "OPEN" : item.Price == 0 ? "FREE" : MenuText.Credits(item.Price));
+                if (open) continue;
+                string why = s.Level < item.MinLevel ? MenuText.ShopReason("level", item) : item.MinCollections > 0 && s.Paid < item.MinCollections ? s.Paid + " of " + item.MinCollections + " paid collections."
+                    : item.Requires != null && !ShopRules.LotUnlocked(s, item.Requires) ? MenuText.ShopReason("prerequisite", item) : s.Credits < item.Price ? MenuText.ShopReason("credits", item) : null;
+                if (why != null) Note(c, why, Muted);
+                if (item.MinCollections > 0 && s.Paid < item.MinCollections) Bar(c, Gold)(s.Paid / (float)item.MinCollections);
+                string id = item.Id; Btn(c, item.Price == 0 ? "UNLOCK" : "BUY LOT ACCESS", ButtonStyle.Primary, why == null, () => Buy(id));
+            }
+
+            Section("Company car");
+            var decal = ShopRules.Item("decal"); bool ownsDecal = s.Shop.Owned.Contains("decal");
+            var dc = Card(decal.Name, decal.Description, ownsDecal ? "OWNED" : MenuText.Credits(decal.Price));
+            if (!ownsDecal) Btn(dc, "BUY DECAL", ButtonStyle.Primary, s.Credits >= decal.Price, () => Buy("decal"));
+            else
+            {
+                var opts = new List<(string, bool, Action)> { ("OFF", !s.Shop.Decal, () => { if (ShopRules.EquipDecal(S, false)) Done("Decal removed."); }) };
+                foreach (var col in ShopRules.DecalColors) { string cc = col; opts.Add((cc.ToUpperInvariant(), s.Shop.Decal && s.Shop.DecalColor == cc, () => { if (ShopRules.EquipDecal(S, true, cc)) Done("Decal set to " + cc + "."); })); }
+                Choices(dc, opts);
+            }
+
+            Section("Scenery for " + (areaDef != null ? areaDef.Name : "this lot"));
+            foreach (var item in ShopRules.Items)
+            {
+                if (item.Kind != "scenery") continue;
+                bool owned = ShopRules.Owns(s, item.Id, area);
+                var c = Card(item.Name, item.Description, owned ? "PLACED" : MenuText.Credits(item.Price));
+                string id = item.Id; if (!owned) Btn(c, "BUY", ButtonStyle.Primary, s.Credits >= item.Price && ShopRules.LotUnlocked(s, area), () => Buy(id));
+            }
+            // The "uniform" item (forest or burgundy shirt) is deliberately not offered here: Bootman's navy polo is
+            // canon and stays on until Chris approves colour variants.
+        }
+
+        // ------------------------------------------------------------------ equipment
+
+        void BuildGear(GameState s)
+        {
+            long now = _ctx.NowMs();
+            if (s.Rookie.Hired)
+            {
+                var pick = Hud.S(new VisualElement(), st => st.marginBottom = 6); _body.Add(pick);
+                Choices(pick, new (string, bool, Action)[] {
+                    ("BOOTMAN", _gearOwner == EquipmentRules.Bootman, () => { _gearOwner = EquipmentRules.Bootman; Rebuild(); }),
+                    ("ALEX", _gearOwner == Alex.Id, () => { _gearOwner = Alex.Id; Rebuild(); }) });
+            }
+            else _gearOwner = EquipmentRules.Bootman;
+            string owner = _gearOwner, lastCategory = null;
+            _body.Add(Hud.S(Hud.L("Upgrades top out at your level (tier " + EquipmentRules.LevelCap(s) + " now). Timers keep running while the game is closed.", 12, Muted), st => st.marginBottom = 4));
+            var items = new List<EquipmentItem>(EquipmentRules.Items); items.Sort((a, b) => string.CompareOrdinal(a.Category, b.Category));
+            foreach (var item in items)
+            {
+                var st = EquipmentRules.Status(s, owner, item.Id, now); if (st == null) continue;
+                if (item.Category != lastCategory) { Section(item.Category); lastCategory = item.Category; }
+                var c = Card(item.Name, item.Description, st.Owned ? "TIER " + st.Tier : MenuText.Credits(st.PurchasePrice));
+                string id = item.Id;
+                if (!st.Owned)
+                {
+                    Btn(c, "BUY FOR " + MenuText.Credits(st.PurchasePrice).ToUpperInvariant(), ButtonStyle.Primary, st.CanBuy, () =>
+                    {
+                        var r = EquipmentRules.Purchase(S, owner, id, _ctx.NowMs(), "gear-buy:" + owner + ":" + id + ":" + S.Revision);
+                        if (r.Ok) Done(item.Name + " bought.", Gold); else Refuse(r.Reason == "credits" ? "Not enough credits yet." : r.Reason == "hire" ? "Hire Alex first." : "Not available right now.");
+                    });
+                    continue;
+                }
+                if (st.Pending)
+                {
+                    var label = Note(c, "", Gold); var set = Bar(c, Gold);
+                    Action live = () =>
+                    {
+                        var cur = EquipmentRules.Status(S, owner, id, _ctx.NowMs()); if (cur == null) return;
+                        label.text = cur.RemainingMs > 0 ? "Upgrading to tier " + cur.NextTier + ". Ready in " + MenuText.Duration(cur.RemainingMs) + "." : "Upgrade finished. It will be fitted in a moment.";
+                        set((float)(cur.RemainingMs > 0 ? cur.Progress : 1));
+                    };
+                    // While pending, NextTier is one past the current tier, which is the tier being built.
+                    live(); _live.Add(live);
+                    continue;
+                }
+                Note(c, "+" + Mathf.RoundToInt((float)((st.NextGain / st.Gain - 1) * 100)) + "% at tier " + st.NextTier + " · takes " + MenuText.Duration(st.UpgradeDurationMs), Muted);
+                if (!st.CanUpgrade) Note(c, MenuText.GearReason(st), Muted);
+                Btn(c, "UPGRADE FOR " + MenuText.Credits(st.UpgradePrice).ToUpperInvariant(), ButtonStyle.Gold, st.CanUpgrade, () =>
+                {
+                    var r = EquipmentRules.StartUpgrade(S, owner, id, _ctx.NowMs(), "gear-up:" + owner + ":" + id + ":" + S.Revision);
+                    if (r.Ok) Done(item.Name + " upgrade started: " + MenuText.Duration(r.DurationMs) + ".", Gold);
+                    else Refuse(MenuText.GearReason(EquipmentRules.Status(S, owner, id, _ctx.NowMs())));
+                });
+            }
+        }
+
+        // ------------------------------------------------------------------ Alex
+
+        void BuildAlex(GameState s)
+        {
+            var r = s.Rookie;
+            if (!Alex.Unlocked(s))
+            {
+                var c = Card("Alex, the rookie", "Alex can be hired at Level 3, after " + Rules.LevelThreeCollections + " paid collections.");
+                Note(c, s.Paid + " of " + Rules.LevelThreeCollections + " paid collections.");
+                Bar(c, Gold)(s.Paid / (float)Rules.LevelThreeCollections);
+                return;
+            }
+            if (!r.Hired)
+            {
+                int cost = s.FastPass.Active ? 0 : Alex.HiringCost;
+                var c = Card("Hire Alex", "He inspects cars and asks you before booting. He brings his own " + Alex.BootCapacity + " boots and keeps a " + MenuText.Credits(Alex.Commission) + " commission on each collection. He is slower than you and sometimes gives discounts or free removals, with an excuse.", cost == 0 ? "FREE" : MenuText.Credits(cost));
+                if (s.Credits < cost && s.Credits >= 0) Note(c, "You can hire him now and borrow the difference: your wallet goes negative until he works it off.", Muted);
+                if (s.Credits < 0) Note(c, "Clear your debt before hiring.", Muted);
+                Btn(c, "HIRE ALEX", ButtonStyle.Gold, s.Credits >= 0, () =>
+                {
+                    if (Alex.Hire(S, "alex-hire:" + S.Revision)) Done("Alex is on the team.", Gold); else Refuse("Alex cannot be hired right now.");
+                });
+                return;
+            }
+            if (r.ReportOpen)
+            {
+                bool hasResult = r.Coaching == "" && r.LastResult != null && r.LastResult.Present;
+                var c = Card(hasResult ? "Alex's report" : "Coaching", null, "NEW");
+                if (hasResult)
+                {
+                    Note(c, MenuText.AlexResult(r.LastResult));
+                    int i = r.LastResult.ExcuseIndex;
+                    if (i >= 0 && i < Alex.Excuses.Length) { Note(c, "Alex: “" + Alex.Excuses[i].Line + "”", Gold); Note(c, "Bootman: “" + Alex.Excuses[i].Reply + "”"); }
+                }
+                else Note(c, MenuText.Coaching(r.Coaching));
+                Btn(c, "GOT IT", ButtonStyle.Primary, true, () => { if (Alex.AcknowledgeReport(S)) Done("Alex is back on patrol."); });
+            }
+            var status = Card("On the job", r.Pending.Present ? (r.Pending.Stage == AlexStage.Question ? "Alex is asking about a car. Answer him on the lot." : "Alex booted a car and is waiting for the driver.") : r.Help.Present ? "Alex is calling you for help." : "Alex is looking for his next car.");
+            var stock = Alex.BootStock(s);
+            Stat(status, "Alex's boots ready", stock.Ready + " of " + stock.Capacity);
+            Bar(status, Gold)(stock.Capacity > 0 ? stock.Ready / (float)stock.Capacity : 0);
+            if (Alex.Debt(s) > 0) Stat(status, "Debt to work off", MenuText.Credits(Alex.Debt(s)));
+            var totals = Card("Alex's record");
+            Stat(totals, "Paid collections", r.PaidCollections.ToString());
+            Stat(totals, "Discounts given", r.Discounts.ToString());
+            Stat(totals, "Free removals", r.FreeRemovals.ToString());
+            Stat(totals, "Collected", MenuText.Credits(r.Gross));
+            Stat(totals, "Commission paid (" + MenuText.Credits(Alex.Commission) + " each)", MenuText.Credits(r.CommissionTotal));
+            Stat(totals, "Kept by you", MenuText.Credits(r.Gross - r.CommissionTotal));
+            var gear = Card("Alex's equipment", "His own shoes, toolkit and training clipboard make him faster and sharper.");
+            Btn(gear, "OPEN ALEX'S EQUIPMENT", ButtonStyle.Secondary, true, () => { _gearOwner = Alex.Id; Open(MenuScreen.Gear); });
+        }
+
+        // ------------------------------------------------------------------ phone: community and rival
+
+        void BuildPhone(GameState s)
+        {
+            Section("Community");
+            var req = Community.Current(s);
+            var c = Card("Neighbourhood request", MenuText.CommunityStage(req), req != null && req.Stage == "asking" ? "NEW" : null);
+            if (req != null && req.Stage == "asking")
+            {
+                Btn(c, "DONATE " + MenuText.Credits(Community.Donation).ToUpperInvariant(), ButtonStyle.Gold, s.Credits >= Community.Donation, () =>
+                { if (Community.ChooseDonation(S, true, "donate:" + req.Id)) Done("Thank you. A helper will look out for your boots.", Gold); else Refuse("Not enough credits for a donation."); });
+                Btn(c, "NOT TODAY", ButtonStyle.Secondary, true, () => { if (Community.ChooseDonation(S, false, "decline:" + req.Id)) Done("Maybe next time."); });
+            }
+            Stat(c, "Donated so far", MenuText.Credits(s.Community.Donated));
+            Stat(c, "Helpers on your side", s.Community.Helpers.Count.ToString());
+            Stat(c, "Cars booted in total", s.Community.TotalBooted.ToString());
+            Note(c, "A neighbour asks about once every " + Community.Every + " booted cars.", Muted);
+
+            Section("Boot Girl");
+            if (s.RivalQueue.Count == 0)
+            {
+                var none = Card("No sightings", "Your rival turns up after every " + Rival.Every + " paid collections and tries to walk off with boots from a waiting customer's car.");
+                Stat(none, "Schemes stopped", s.RivalsCompleted.ToString());
+                Stat(none, "Next sighting after", "collection " + (s.Paid / Rival.Every + 1) * Rival.Every);
+            }
+            for (int i = 0; i < s.RivalQueue.Count; i++)
+            {
+                var e = s.RivalQueue[i]; int idx = Rival.StageIndex(e.Stage);
+                string where = string.IsNullOrEmpty(e.TargetSlot) ? "She is waiting for a customer to come back to a booted car." : idx >= 0 ? Rival.Stages[idx].Message : "She is up to something.";
+                var rc = Card(i == 0 ? "Boot Girl is on the lot" : "Another visit is queued", i == 0 ? where : "She will be back once the current scheme is dealt with.", "AFTER #" + e.At);
+                if (i == 0 && idx >= 0) Bar(rc, Red)((idx + 1) / (float)Rival.Stages.Length);
+            }
+            if (s.RivalQueue.Count > 0) { var done = Card("Record"); Stat(done, "Schemes stopped", s.RivalsCompleted.ToString()); }
+        }
+
+        // ------------------------------------------------------------------ today
+
+        void BuildToday(GameState s)
+        {
+            var today = _ctx.Today().Date; int count = DailyBoots.Booted(s, DailyBoots.Key(today));
+            var c = Card("Cars booted today", null);
+            c.Add(Hud.S(Hud.L(count.ToString(), 44, Gold, true), st => st.unityTextAlign = TextAnchor.MiddleCenter));
+            Section("Last 7 days");
+            var week = Card("Daily tally", null); int max = 1; var counts = new int[7];
+            for (int i = 0; i < 7; i++) { counts[i] = DailyBoots.Booted(s, DailyBoots.Key(today.AddDays(i - 6))); max = Math.Max(max, counts[i]); }
+            for (int i = 0; i < 7; i++)
+            {
+                var day = today.AddDays(i - 6);
+                var row = Hud.S(new VisualElement(), st => { st.flexDirection = FlexDirection.Row; st.alignItems = Align.Center; st.marginTop = 4; });
+                row.Add(Hud.S(Hud.L(i == 6 ? "Today" : day.ToString("ddd d", System.Globalization.CultureInfo.InvariantCulture), 12, Muted), st => st.width = 58));
+                var track = Hud.S(new VisualElement(), st => { st.flexGrow = 1; st.height = 12; st.backgroundColor = Track; Hud.Radius(st, 6); st.overflow = Overflow.Hidden; });
+                int n = counts[i]; float share = n / (float)max;
+                track.Add(Hud.S(new VisualElement(), st => { st.height = Length.Percent(100); st.width = Length.Percent(share * 100); st.backgroundColor = i == 6 ? Gold : Teal; Hud.Radius(st, 6); }));
+                row.Add(track); row.Add(Hud.S(Hud.L(n.ToString(), 13, Cream, true), st => { st.width = 30; st.unityTextAlign = TextAnchor.MiddleRight; }));
+                week.Add(row);
+            }
+            Section("Career");
+            var p = ShopRules.Progression(s);
+            var career = Card("Level " + s.Level, s.Level < 2 ? p.Collections + " of " + p.Target + " paid collections to Level 2." : s.Level < 3 ? s.Paid + " of " + Rules.LevelThreeCollections + " paid collections to Level 3." : "Top level reached.");
+            if (s.Level < 3) Bar(career, Gold)(s.Level < 2 ? (float)p.Progress : s.Paid / (float)Rules.LevelThreeCollections);
+            Stat(career, "Paid collections", s.Paid.ToString());
+            Stat(career, "Inspections", s.Inspections.ToString());
+            Stat(career, "Tips", MenuText.Credits(s.TipsTotal));
+            Stat(career, "Crash repairs collected", s.RepairsPaid.ToString());
+            Stat(career, "Joke book and bobblehead tips", MenuText.Credits(EquipmentRules.RewardTotal(s.UpgradeRewards)));
+            Stat(career, "Spent on equipment", MenuText.Credits(EquipmentRules.Spending(s.Equipment)));
+            Stat(career, "Spent in the shop", MenuText.Credits(ShopRules.Spending(s.Shop)));
+        }
+
+        // ------------------------------------------------------------------ settings
+
+        void BuildSettings()
+        {
+            Toggle("Sound", "Effects in the patrol and the mini games.", () => GameSettings.Sound, v => GameSettings.Sound = v);
+            Toggle("Haptics", "Short buzzes on phones and tablets.", () => GameSettings.Haptics, v => GameSettings.Haptics = v);
+            Toggle("Reduced motion", "Calmer cameras and fewer moving effects in the mini games.", () => GameSettings.ReducedMotion, v => GameSettings.ReducedMotion = v);
+            _body.Add(Hud.S(Hud.L("These settings are kept on this device.", 12, Muted), s => s.marginTop = 4));
+        }
+
+        void Toggle(string title, string detail, Func<bool> get, Action<bool> set)
+        {
+            var c = Card(title, detail);
+            var sw = new Button { name = "toggle-" + title.ToLowerInvariant().Replace(' ', '-') };
+            var knob = new VisualElement { pickingMode = PickingMode.Ignore };
+            Action paint = () =>
+            {
+                bool on = get(); sw.text = "";
+                Hud.S(sw, s => { s.width = 64; s.height = 34; s.backgroundColor = on ? Green : Track; Hud.Radius(s, 17); Hud.Border(s, 1, on ? Green : Teal); s.marginTop = 8; s.marginLeft = 0; Hud.Pad(s, 0, 0); });
+                Hud.S(knob, s => { s.position = Position.Absolute; s.top = 3; s.left = on ? 33 : 3; s.width = 26; s.height = 26; s.backgroundColor = Cream; Hud.Radius(s, 13); });
+            };
+            sw.clicked += () => { set(!get()); paint(); };
+            sw.Add(knob); paint();
+            var row = Hud.S(new VisualElement(), s => { s.flexDirection = FlexDirection.Row; s.alignItems = Align.Center; });
+            var state = Hud.L("", 13, Cream, true); state.style.marginLeft = 10; state.style.marginTop = 8;
+            Action label = () => state.text = get() ? "On" : "Off"; label(); sw.clicked += label;
+            row.Add(sw); row.Add(state); c.Add(row);
+        }
+    }
+}
