@@ -46,6 +46,7 @@ namespace Bootman.Game
         {
             Application.targetFrameRate = 60;
             _rng = new SystemRandom();
+            Commands = new PatrolCommands(() => _s, _rng, () => { if (_mode == Mode.Playing) Save(); }, () => NowMs, () => DailyBoots.Key(System.DateTime.Now));
             _store ??= BackendServices.CreateSaveStore();
             _world = new GameObject("World").transform; _world.SetParent(transform, false);
             SetupLighting();
@@ -76,6 +77,8 @@ namespace Bootman.Game
         }
 
         // ---------------------------------------------------------------- automation hooks (Play Mode smoke tests)
+        /// <summary>What the shop, equipment, Alex, rival, community and tally screens call. Never change State directly.</summary>
+        public PatrolCommands Commands { get; private set; }
         public GameState State => _s;
         public bool Busy => _busy || _stow != null;
         public bool OnLanding => _mode == Mode.Landing;
@@ -215,7 +218,7 @@ namespace Bootman.Game
                     if (_upgradeTimer >= 1f)
                     {
                         _upgradeTimer = 0;
-                        foreach (var done in EquipmentRules.FinishUpgrades(_s, NowMs)) _hud.Toast($"{EquipmentRules.Item(done.Id).Name} upgraded to tier {done.Tier}.", Hud.Gold, 3f);
+                        foreach (var done in Commands.FinishUpgrades()) _hud.Toast($"{EquipmentRules.Item(done.Id).Name} upgraded to tier {done.Tier}.", Hud.Gold, 3f);
                     }
                     if (_s.Remaining <= 0 && !_busy) ShowShiftEnd();
                 }
