@@ -35,7 +35,7 @@ namespace Bootman.Game
         public Vector3 BallLocal => _ball.localPosition;
         public bool BallVisible => _ball.gameObject.activeSelf;
         public string BoardText => _park.BoardShot.text;
-        public bool ContactRingReady { get; private set; }
+        public bool ContactRingReady => _g.Phase == DerbyPhase.Playing && _g.Wait <= 0 && Math.Abs(_g.Time - _g.PlateTime) <= DerbyGame.Info(_g.Mode).HomeRunWindow;
         public void TestStart() => StartRound();
         public bool TestSwing() => DoSwing();
         public void TestReplay() => Replay();
@@ -281,7 +281,6 @@ namespace Bootman.Game
         void UpdateRings()
         {
             bool live = _g.Phase == DerbyPhase.Playing && _g.Wait <= 0;
-            ContactRingReady = live && Math.Abs(_g.Time - _g.PlateTime) <= DerbyGame.Info(_g.Mode).HomeRunWindow;
             _park.ContactRing.SetActive(_g.Phase == DerbyPhase.Playing);
             BeerPongArt.SetTint(_park.ContactRing, ContactRingReady ? new Color(.7f, 1f, .68f, 1f) : new Color(1f, .88f, .55f, .5f));
             _park.ContactRing.transform.localScale = Vector3.one * (ContactRingReady ? 1.7f : 1.5f);
