@@ -48,6 +48,7 @@ namespace Bootman.Game
             Application.targetFrameRate = 60;
             _rng = new SystemRandom();
             Commands = new PatrolCommands(() => _s, _rng, () => { if (_mode == Mode.Playing) Save(); }, () => NowMs, () => DailyBoots.Key(System.DateTime.Now));
+            Commands.Changed += ApplyUniform;
             _store ??= BackendServices.CreateSaveStore();
             _world = new GameObject("World").transform; _world.SetParent(transform, false);
             SetupLighting();
@@ -103,6 +104,7 @@ namespace Bootman.Game
             if (_cars.TryGetValue(job.Vehicle.Serial, out var view)) { if (view) Destroy(view.gameObject); _cars.Remove(job.Vehicle.Serial); } // rebuilt by SyncCars this frame
             return true;
         }
+        public void TestUniform(string colour) { _s.Shop.Uniform = colour; ApplyUniform(); }
         public void TestUseStore(ISaveStore store) => _store = store;
         public BeerPongDirector TestOpenBeerPong() { OpenBeerPong(); return _mini as BeerPongDirector; }
         public BeerPongDirector BeerPong => _mini as BeerPongDirector;
@@ -166,7 +168,7 @@ namespace Bootman.Game
             }
             PatrolEngine.StartShift(_s);
             Save();
-            _hud.HideLanding(); _hud.SetGameplayVisible(true); _menus.SetVisible(true);
+            _hud.HideLanding(); _hud.SetGameplayVisible(true); _menus.SetVisible(true); ApplyUniform();
             _mode = Mode.Playing; _patrolCam ??= new PatrolCamera(_cam); _patrolCam.EnterPatrol(_bootman.transform.position);
             _hud.Toast(fresh ? "Shift started. Tap a car to inspect it." : "Welcome back. Your shift continues.");
         }
@@ -238,6 +240,8 @@ namespace Bootman.Game
         float _upgradeTimer;
         /// <summary>Real wall-clock time for upgrade and energy-drink timers (never the pausable game clock).</summary>
         GameMenus _menus;
+        /// <summary>Bootman wears the shirt colour bought in the shop (navy by default; cap and polo change together).</summary>
+        void ApplyUniform() { if (_bootman != null && _s != null) _bootman.SetUniform(_s.Shop?.Uniform ?? "navy"); }
         /// <summary>A modal is up (sheet overlay or menu screen): no taps, camera gestures or patrol tick.</summary>
         bool Blocked => _hud.OverlayVisible || (_menus != null && _menus.IsOpen);
         public GameMenus Menus => _menus;

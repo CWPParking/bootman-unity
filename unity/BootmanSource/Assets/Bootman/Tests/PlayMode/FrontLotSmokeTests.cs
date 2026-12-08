@@ -136,6 +136,12 @@ namespace Bootman.Tests
                 menus.Close();
                 Assert.IsFalse(menus.IsOpen, screen + " closes");
             }
+            foreach (var colour in new[] { "forest", "burgundy", "navy" })
+            {
+                d.TestUniform(colour);
+                yield return null;
+                yield return Shot("10-uniform-" + colour);
+            }
             var before = s.Credits;
             yield return null;
             Assert.AreEqual(before, s.Credits, "opening menus changes nothing by itself");
