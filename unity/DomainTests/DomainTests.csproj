@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../BootmanSource/Assets/Bootman/Runtime/Domain/**/*.cs" />
+    <Compile Include="../BootmanSource/Assets/Bootman/Runtime/Contracts/**/*.cs" />
     <Compile Include="../BootmanSource/Assets/Bootman/Tests/EditMode/**/*.cs" />
   </ItemGroup>
   <ItemGroup>

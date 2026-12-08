@@ -1,7 +1,7 @@
 {
     "name": "Bootman.Game",
     "rootNamespace": "Bootman.Game",
-    "references": ["Bootman.Domain"],
+    "references": ["Bootman.Domain", "Bootman.Contracts"],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
