@@ -61,6 +61,16 @@ namespace Bootman.Domain
             return clean;
         }
 
+        /// <summary>Records a finished hide and seek, fetch or hot dog round exactly once.</summary>
+        public bool Record(ArcadeQuest g)
+        {
+            if (g == null || g.Phase != ArcadePhase.Done || g.Recorded) return false;
+            g.Recorded = true;
+            if (Get(g.Id) == null) Records = Restore(this).Records;
+            var r = Get(g.Id); r.Played++; r.Best = Math.Max(r.Best, Math.Min(g.Score, SideQuests.Get(g.Id).Max));
+            return true;
+        }
+
         /// <summary>Records a finished Home Run Derby exactly once (score = 100 per homer, capped at the game's max).</summary>
         public bool Record(DerbyGame g)
         {
