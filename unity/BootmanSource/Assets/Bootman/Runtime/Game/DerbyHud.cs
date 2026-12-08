@@ -19,7 +19,7 @@ namespace Bootman.Game
         UIDocument _doc;
         VisualElement _root, _field, _banner, _overlay, _bottom;
         Label _time, _homers, _outs, _longest, _streak, _pitch, _message, _bannerText, _bannerSub, _bannerPlate, _bannerRibbon, _tap; VisualElement _bannerStars;
-        Button _swing, _mute; VisualElement _track, _trackDim, _knob; Label _powerPct;
+        Button _swing, _mute; VisualElement _track, _trackDim, _knob; Label _powerPct, _powerTitle; VisualElement _powerPanel; float _lockNudge, _swingPulse;
         static Texture2D _gradient; bool _dragging; float _powerShown = -1;
 
         public event Action Swing, ToggleMute, Exit;
@@ -115,6 +115,11 @@ namespace Bootman.Game
             _longest = Chip("LONGEST", "derby-longest"); _streak = Chip("STREAK", "derby-streak");
             _streak.parent.name = "derby-streak-chip";
             topLeft.Add(chips); _root.Add(topLeft);
+            var small = S(new VisualElement(), s => { s.flexDirection = FlexDirection.Row; s.marginTop = 5; });
+            _mute = MakeButton(new SheetButton { Label = "SOUND ON", Style = ButtonStyle.Secondary, OnClick = () => ToggleMute?.Invoke() }); _mute.style.marginRight = 5; _mute.style.marginTop = 0; _mute.style.fontSize = 10; _mute.style.minHeight = 26;
+            var exit = MakeButton(new SheetButton { Label = "EXIT", Style = ButtonStyle.Secondary, OnClick = () => Exit?.Invoke() }); exit.style.marginTop = 0; exit.style.fontSize = 10; exit.style.minHeight = 26; exit.name = "derby-exit";
+            small.Add(_mute); small.Add(exit); topLeft.Add(small); // on the left, clear of the outfield wall and scoreboard
+
 
             // Top right: TIME / HOME RUNS / OUTS, then the pitch readout and the small sound / exit buttons
             var stats = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.right = 8; s.top = 8; s.alignItems = Align.FlexEnd; });
@@ -123,10 +128,6 @@ namespace Bootman.Game
             stats.Add(row1);
             _pitch = S(L("", 12, Cream, true), s => { s.backgroundColor = Plate; Radius(s, 9); Pad(s, 3, 9); Border(s, 1, Brass); s.marginTop = 5; });
             _pitch.pickingMode = PickingMode.Ignore; _pitch.name = "derby-pitch"; stats.Add(_pitch);
-            var small = S(new VisualElement(), s => { s.flexDirection = FlexDirection.Row; s.marginTop = 5; });
-            _mute = MakeButton(new SheetButton { Label = "SOUND ON", Style = ButtonStyle.Secondary, OnClick = () => ToggleMute?.Invoke() }); _mute.style.marginRight = 5; _mute.style.marginTop = 0; _mute.style.fontSize = 10; _mute.style.minHeight = 26;
-            var exit = MakeButton(new SheetButton { Label = "EXIT", Style = ButtonStyle.Secondary, OnClick = () => Exit?.Invoke() }); exit.style.marginTop = 0; exit.style.fontSize = 10; exit.style.minHeight = 26; exit.name = "derby-exit";
-            small.Add(_mute); small.Add(exit); stats.Add(small);
             _root.Add(stats);
 
             // Top centre: the call
@@ -146,7 +147,9 @@ namespace Bootman.Game
             _bottom = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = 10; s.right = 10; s.bottom = 10; s.flexDirection = FlexDirection.Row; s.alignItems = Align.FlexEnd; s.justifyContent = Justify.SpaceBetween; });
             var power = PlateBox(8, 12); power.name = "derby-power"; power.pickingMode = PickingMode.Position; power.style.width = new Length(46, LengthUnit.Percent); power.style.maxWidth = 270; Radius(power.style, 14);
             var head = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.flexDirection = FlexDirection.Row; s.alignItems = Align.Center; s.marginBottom = 6; });
-            head.Add(S(L("POWER", 15, Color.white, true), s => { s.unityFontStyleAndWeight = FontStyle.BoldAndItalic; s.paddingRight = 10; s.marginRight = 10; s.borderRightWidth = 1; s.borderRightColor = new Color(1, 1, 1, .4f); }));
+            _powerPanel = power;
+            head.Add(_powerTitle = S(L("POWER", 15, Color.white, true), s => { s.unityFontStyleAndWeight = FontStyle.BoldAndItalic; s.paddingRight = 10; s.marginRight = 10; s.borderRightWidth = 1; s.borderRightColor = new Color(1, 1, 1, .4f); }));
+            _powerTitle.name = "derby-power-title";
             _powerPct = S(L("100%", 19, Brass, true), s => { s.unityFontStyleAndWeight = FontStyle.BoldAndItalic; s.flexGrow = 1; s.unityTextAlign = TextAnchor.MiddleCenter; }); _powerPct.name = "derby-power-pct"; head.Add(_powerPct);
             power.Add(head);
             // The track: gradient underneath, a dark cover over the part beyond the knob. A tall hit area makes it easy to grab.
@@ -200,7 +203,21 @@ namespace Bootman.Game
             bool can = g.CanSwing; _swing.SetEnabled(can); _swing.style.opacity = can ? 1 : .6f;
             string tap = can ? "TAP TO SWING" : "NEXT PITCH..."; if (_tap.text != tap) _tap.text = tap;
             SetPower((float)g.PowerLevel);
+            // The slider locks from the windup until the pitch resolves.
+            bool locked = g.PowerLocked; string title = locked ? "POWER · LOCKED" : "POWER";
+            if (_powerTitle.text != title) _powerTitle.text = title;
+            _powerPanel.style.opacity = locked ? (Time.unscaledTime < _lockNudge ? 1f : .72f) : 1f;
+            _knob.style.backgroundColor = locked ? Mats.Hex("#9a8a55") : PowerGold;
+            float pulse = Mathf.Clamp01((_swingPulse - Time.unscaledTime) / .14f); _swingScale = 1 - .1f * pulse;
+            _swing.style.scale = new Scale(new Vector3(_swingScale, _swingScale, 1));
         }
+        float _swingScale = 1;
+
+        public bool PowerLockedShown => _powerTitle.text.EndsWith("LOCKED");
+        /// <summary>The player tried to move the slider while it is locked: flash the panel.</summary>
+        public void NudgeLock() => _lockNudge = Time.unscaledTime + .25f;
+        /// <summary>Press feedback on the SWING button.</summary>
+        public void PulseSwing() => _swingPulse = Time.unscaledTime + .14f;
 
         void SetPower(float p)
         {
@@ -236,7 +253,7 @@ namespace Bootman.Game
 
         public void ShowCard(string title, string tag, string body, string footnote, SheetButton primary, SheetButton secondary)
         {
-            HideOverlay();
+            HideOverlay(); _banner.style.display = DisplayStyle.None; // no stale call behind the card
             _overlay = S(new VisualElement { name = "derby-overlay" }, s => { s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0; s.justifyContent = Justify.Center; s.alignItems = Align.Center; s.backgroundColor = new Color(0, 0, 0, .35f); });
             var card = S(new VisualElement(), s => { s.backgroundColor = new Color(.07f, .1f, .11f, .96f); Radius(s, 18); Pad(s, 16, 18); s.maxWidth = 440; s.marginLeft = 16; s.marginRight = 16; Border(s, 1.5f, Brass); });
             card.Add(L(tag, 11, Brass, true));

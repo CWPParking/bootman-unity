@@ -7,30 +7,36 @@ using B = Bootman.Game.BallparkView;
 namespace Bootman.Game
 {
     /// <summary>
-    /// Home Run Derby at Riverdale Field, seen through Bootman's eyes. DerbyGame (domain, "derby-v1") owns every rule:
-    /// the pitch clock, swing timing, the power slider, distances, outs, streaks and the buzzer. This class presents it
-    /// in first person: Bootman's arms and bat in front of the camera, the pitch coming in, the timing rings at the
-    /// contact point and the swing all read the same pitch clock (DerbyGame.PitchProgress / PlateTime), and the batted
-    /// ball flies the distance and direction the domain decided. Runs on unscaled time while the host keeps the patrol
-    /// paused.
+    /// Home Run Derby at Riverdale Field, seen through Bootman's eyes. DerbyGame (domain, "derby-v2") owns every rule
+    /// and all the hitting physics: the pitch clock, pitch location, swing timing, the power slider and its lock,
+    /// contact quality, exit velocity, launch angle, carry, fence clearance, outs and the buzzer. This class only shows
+    /// it: the pitcher's set / windup / release / follow-through, the ball leaving his hand and crossing the plate where
+    /// the domain says, Bootman's arms and bat, the ball's flight along the domain's parabola with a golden trail from
+    /// the point of contact, and the home-run celebration. Everything reads the same pitch clock. Runs on unscaled time
+    /// while the host keeps the patrol paused.
     /// </summary>
     public class DerbyDirector : MonoBehaviour, IMiniGame
     {
         public const string GameId = "baseball";
-        const int TrailDots = 22;
         public static string RecordsDirOverride; // tests use a temp folder
+        /// <summary>Accessibility switches (no project-wide settings exist yet, so they live here): reduced motion drops
+        /// the fireworks and the camera's glance after the ball; haptics buzz a phone on contact.</summary>
+        public static bool ReducedMotion, Haptics = true;
+
+        /// <summary>Radius of the strike zone ring at the plate, metres.</summary>
+        public const float ZoneRadius = .23f;
+        const float HitStop = .06f, LandHold = .12f, SwingToContact = .06f, FlightSeconds = 1.45f;
 
         bool _standalone, _exited;
         IMiniGameHost _host; IDisposable _pauseToken; MiniGameResult _lastResult; IRandom _rng;
         DerbyGame _g; Camera _cam; B.Built _park; PersonView _pitcher; DerbyHud _hud;
-        Transform _ball; GameObject _shadow, _bat; Transform _sleeveL, _sleeveR, _foreL, _foreR, _handL, _handR, _watch, _watchFace; readonly Transform[] _trail = new Transform[TrailDots];
+        DerbyRecordStore _store; DerbyBests _bests;
+        Transform _ball; GameObject _shadow, _bat, _marker; Transform _sleeveL, _sleeveR, _foreL, _foreR, _handL, _handR, _watch, _watchFace;
         UnityEngine.Rendering.AmbientMode _ambMode; Color _ambSky, _ambEq, _ambGround;
-        const int TrailPoints = 40; LineRenderer _trailLine; readonly Vector3[] _trailPts = new Vector3[TrailPoints];
-        bool _hitHold;
-        const int Bursts = 6, SparksPerBurst = 22;
-        readonly Transform[] _sparks = new Transform[Bursts * SparksPerBurst]; float _fireT = 99f; bool _celebrated;
-        /// <summary>Longest homer of this play session (across replays): beating it earns the NEW PERSONAL BEST ribbon.</summary>
-        public static int SessionLongest;
+        const int TrailPoints = 48; LineRenderer _trailLine; readonly Vector3[] _trailPts = new Vector3[TrailPoints];
+        Vector3 _contact = B.ContactPoint, _releaseHand; bool _swingHit;
+        const int Bursts = 7, SparksPerBurst = 22;
+        readonly Transform[] _sparks = new Transform[Bursts * SparksPerBurst]; float _fireT = 99f; bool _celebrated; int _roundBestBefore;
         int _seenAttempts; DerbyPhase _seenPhase; float _swingT = 99f, _clock, _follow, _lastAspect;
         Vector3 _camPos; Quaternion _camRot;
 
@@ -47,15 +53,22 @@ namespace Bootman.Game
         public Vector3 BatTip => _bat.transform.TransformPoint(0, BatLen, 0);
         public const float MaxBatLength = BatLen * RigScale + .1f;
         public bool TestSetPower(float p) => _g.SetPower(p);
-        /// <summary>Where the bat meets the ball on the barrel (world). The golden trail starts here.</summary>
+        /// <summary>The barrel's sweet spot (world).</summary>
         public Vector3 SweetSpot => _bat.transform.TransformPoint(0, SweetAlong, 0);
+        /// <summary>Where bat met ball on the last swing that made contact (world). The golden trail starts here and
+        /// stays here while the bat follows through.</summary>
+        public Vector3 ContactWorld => transform.TransformPoint(_contact);
         public bool TrailVisible => _trailLine.enabled;
         public Vector3 TrailStart => _trailLine.GetPosition(0);
         public Vector3 TrailEnd => _trailLine.GetPosition(_trailLine.positionCount - 1);
         public bool FireworksActive => _fireT < FireworksSeconds;
         public int SparksVisible { get { int n = 0; foreach (var t in _sparks) if (t.gameObject.activeSelf) n++; return n; } }
         public float BatLength { get { var r = _bat.GetComponentsInChildren<Renderer>(); var b = r[0].bounds; foreach (var x in r) b.Encapsulate(x.bounds); return b.size.magnitude; } }
-        public bool ContactRingReady => _g.Phase == DerbyPhase.Playing && _g.Wait <= 0 && Math.Abs(_g.Time - _g.PlateTime) <= _g.Current.HomeRunWindow;
+        /// <summary>The ring is green exactly while a swing right now would be a home run (same Evaluate the swing uses).</summary>
+        public bool ContactRingReady => _g.CanSwing && (DerbyGame.Evaluate(_g.Tuning, _g.Pitch, _g.PowerLevel, _g.Time - _g.PlateTime)?.HomeRun ?? false);
+        public PersonView Pitcher => _pitcher;
+        public DerbyBests Bests => _bests;
+        public Vector3 PitcherHandWorld => _pitcher.HandR.position;
         public void TestStart() => StartRound();
         public bool TestSwing() => DoSwing();
         public void TestReplay() => Replay();
@@ -81,6 +94,7 @@ namespace Bootman.Game
             if (_host != null) return;
             _host = host ?? new BeerPongLocalHost(null, _standalone, RecordsDirOverride);
             _pauseToken = _host.Pause?.Pause("mini-game:" + GameId);
+            _store = new DerbyRecordStore(RecordsDirOverride); _bests = _store.Load();
             NewGame(); ShowReady();
             Refit();
         }
@@ -101,15 +115,13 @@ namespace Bootman.Game
             BuildFirstPerson();
 
             _ball = Shapes.Ball("Baseball", transform, Vector3.zero, Vector3.one * .074f, Mats.Get("#fff9e7", .5f)).transform;
+            _marker = BeerPongArt.Billboard("PitchMarker", transform, B.ContactPoint, Vector2.one * .11f, BeerPongArt.SoftDisc, new Color(1, 1, 1, 0), 8);
             _shadow = BeerPongArt.FlatDecal("BallShadow", transform, Vector3.zero, Vector2.one * .3f, BeerPongArt.SoftDisc, new Color(0, .05f, .08f, .55f), 1);
-            var dotMat = Mats.Get(Mats.Hex("#ffdb6c"), .2f, false, true);
-            for (int i = 0; i < TrailDots; i++) _trail[i] = Shapes.Ball("TrailDot", transform, Vector3.zero, Vector3.one * .3f, dotMat).transform;
-
-            // Golden trail: one glowing line from the bat's sweet spot to the ball, thin at the bat and wider at the ball.
+            // Golden trail: one glowing line from the point of contact to the ball, tapering and fading toward the bat.
             var lineGo = Shapes.Node("BallTrail", transform, Vector3.zero);
             _trailLine = lineGo.AddComponent<LineRenderer>();
             _trailLine.useWorldSpace = true; _trailLine.sharedMaterial = BeerPongArt.DecalMaterial(Texture2D.whiteTexture, Color.white);
-            _trailLine.startColor = new Color(1f, .8f, .25f, .95f); _trailLine.endColor = new Color(1f, .93f, .6f, .95f);
+            _trailLine.startColor = new Color(1f, .78f, .2f, .25f); _trailLine.endColor = new Color(1f, .93f, .6f, .95f);
             _trailLine.numCapVertices = 4; _trailLine.numCornerVertices = 2; _trailLine.alignment = LineAlignment.View;
             _trailLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; _trailLine.receiveShadows = false; _trailLine.enabled = false;
 
@@ -130,7 +142,7 @@ namespace Bootman.Game
 
             _hud = DerbyHud.Create(transform);
             _hud.Swing += () => DoSwing();
-            _hud.PowerChanged += p => _g.SetPower(p);
+            _hud.PowerChanged += p => { if (!_g.SetPower(p) && _g.PowerLocked) _hud.NudgeLock(); };
             _hud.ToggleMute += () => { Sfx.Muted = !Sfx.Muted; _hud.SetMute(Sfx.Muted); Sfx.Play("click"); };
             _hud.Exit += DoExit;
             _hud.SetMute(Sfx.Muted);
@@ -200,13 +212,13 @@ namespace Bootman.Game
 
         void UpdateFirstPerson()
         {
-            // Swing: to contact in 0.11 s, through in the next 0.2 s, hold, then back to ready. Loading as the pitch comes in.
-            float phase = _swingT < .11f ? _swingT / .11f : _swingT < .31f ? 1 + (_swingT - .11f) / .2f : _swingT < .7f ? 2 : Mathf.Lerp(2, 0, Mathf.Clamp01((_swingT - .7f) / .3f));
-            // A batted ball: the bat stays level where it met the ball (the trail starts on its barrel) until the ball is down.
-            if (Flying) { _hitHold = true; phase = Mathf.Clamp01(_swingT / .11f); }
-            else if (_hitHold) { _hitHold = false; _swingT = 99f; phase = 0; }
+            // Swing: to the ball in 0.06 s (the ball waits on the bat for that hit-stop), through in the next 0.2 s, a held
+            // finish, then back to ready.
+            float phase = _swingT < SwingToContact ? _swingT / SwingToContact : _swingT < SwingToContact + .2f ? 1 + (_swingT - SwingToContact) / .2f : _swingT < .65f ? 2 : Mathf.Lerp(2, 0, Mathf.Clamp01((_swingT - .65f) / .3f));
             float load = _g.Phase == DerbyPhase.Playing && _g.Wait <= 0 ? Mathf.Clamp01((float)_g.PitchProgress * 1.3f) : 0;
             SwingPose(phase, out var grip, out var aim);
+            // On contact the barrel goes to where the ball really is (early: out in front; a high or inside pitch: up or in).
+            if (_swingHit && _swingT < .65f) grip += Vector3.ClampMagnitude(_contact - B.ContactPoint, .5f) * Mathf.Clamp01(1 - Mathf.Abs(phase - 1));
             if (phase < .01f) { grip += new Vector3(-.05f, .03f, -.07f) * load + new Vector3(0, Mathf.Sin(_clock * 2.2f) * .008f, 0); aim = (aim + new Vector3(-.06f, 0, -.1f) * load).normalized; }
             const float K = RigScale;
             var knob = grip + aim * SweetAlong * (1 - K); // scale about the sweet spot
@@ -237,16 +249,22 @@ namespace Bootman.Game
 
         void NewGame()
         {
-            _g = new DerbyGame(_rng); _fireT = 99f; _celebrated = true; _seenAttempts = 0; _seenPhase = _g.Phase; _swingT = 99f; _follow = 0;
+            double keep = _g != null ? _g.PowerLevel : -1;
+            _g = new DerbyGame(_rng); if (keep >= 0) _g.SetPower(keep);
+            _fireT = 99f; _celebrated = true; _swingHit = false; _roundBestBefore = 0; _seenAttempts = 0; _seenPhase = _g.Phase; _swingT = 99f; _follow = 0;
             _park.BoardShot.Set("CLEAR THE FENCE");
         }
 
+        static string Homers(int n) => n + " home run" + (n == 1 ? "" : "s");
+        string BestLine => _bests.Derbies > 0 ? $"Personal best: {Homers(_bests.BestHomeRuns)}" + (_bests.LongestFeet > 0 ? $" · longest {_bests.LongestFeet} ft" : "") + $" · Derbies played: {_bests.Derbies}" : null;
+
         void ShowReady()
         {
-            var q = SideQuests.Get(GameId); int best = _host.BestScore(GameId), played = _host.TimesPlayed(GameId);
+            var q = SideQuests.Get(GameId);
             _hud.SetPlayVisible(false);
-            _hud.ShowCard(q.Title.ToUpperInvariant(), q.Place.ToUpperInvariant() + " · " + q.Tag, q.Rule + " Swing when the ball reaches home plate. Slide POWER toward CONTROL for easier timing or toward MAX for longer hits.",
-                played > 0 ? $"Best: {best / DerbyGame.PointsPerHomer} home runs · Derbies played: {played}" : "First trip to the plate. Riverdale Field is watching.",
+            _hud.ShowCard(q.Title.ToUpperInvariant(), q.Place.ToUpperInvariant() + " · " + q.Tag,
+                "90 seconds or ten outs. Swing as the ball reaches the ring at the plate. Pitches outside the ring are balls: let them go, they cost nothing. Set POWER before each pitch: toward CONTROL the timing is forgiving, toward MAX the ball goes farther but the timing is tight.",
+                BestLine ?? "First trip to the plate. Riverdale Field is watching.",
                 new SheetButton { Label = "PLAY BALL  ▶", Style = ButtonStyle.Gold, OnClick = StartRound },
                 new SheetButton { Label = _standalone ? "EXIT" : "BACK TO PATROL", Style = ButtonStyle.Secondary, OnClick = DoExit });
         }
@@ -263,11 +281,10 @@ namespace Bootman.Game
         void ShowDone()
         {
             bool newBest = _lastResult != null && _lastResult.NewBest && _g.Score > 0;
-            int best = Mathf.Max(_host.BestScore(GameId), _g.Score), played = _host.TimesPlayed(GameId);
             _hud.SetPlayVisible(false);
-            _hud.ShowCard($"{_g.HomeRuns} HOME RUN{(_g.HomeRuns == 1 ? "" : "S")}", "HOME RUN DERBY · " + B.FieldName,
-                $"{_g.Result}  Longest HR: {_g.LongestText} · Best streak: {_g.BestStreak} · Pitches: {_g.Attempts}",
-                (newBest ? "NEW BEST!  " : "") + $"Best: {best / DerbyGame.PointsPerHomer} home runs · Derbies played: {played}",
+            _hud.ShowCard(Homers(_g.HomeRuns).ToUpperInvariant(), "HOME RUN DERBY · " + B.FieldName,
+                $"{_g.Result}  Longest home run: {_g.LongestText} · Best streak: {_g.BestStreak} · Pitches: {_g.Attempts}",
+                (newBest ? "NEW BEST!  " : "") + BestLine,
                 new SheetButton { Label = "REPLAY", Style = ButtonStyle.Gold, OnClick = Replay },
                 new SheetButton { Label = _standalone ? "EXIT" : "RETURN TO PATROL", Style = ButtonStyle.Secondary, OnClick = DoExit });
         }
@@ -282,7 +299,12 @@ namespace Bootman.Game
         {
             if (_g.Recorded) return;
             _g.Recorded = true;
-            var r = MakeResult(MiniGameOutcome.Finished); r.NewBest = _host.Record(r); _lastResult = r;
+            var r = MakeResult(MiniGameOutcome.Finished); bool hostBest = _host.Record(r);
+            // Personal bests (home runs and longest) are saved once, when a derby is completed.
+            bool best = _g.HomeRuns > _bests.BestHomeRuns;
+            _bests.BestHomeRuns = Mathf.Max(_bests.BestHomeRuns, _g.HomeRuns); _bests.LongestFeet = Mathf.Max(_bests.LongestFeet, _g.Longest); _bests.Derbies++;
+            _store.Save(_bests);
+            r.NewBest = hostBest || best; _lastResult = r;
         }
 
         void DoExit()
@@ -298,29 +320,38 @@ namespace Bootman.Game
 
         bool DoSwing()
         {
-            if (_g == null || !_g.Swing()) return false;
-            _swingT = 0; return true;
+            if (_g == null || !_g.Swing()) return false; // one swing per pitch: the domain refuses a second
+            _swingT = 0; _hud.PulseSwing();
+            var s = _g.LastShot; _swingHit = s.Contact;
+            if (s.Contact)
+            {
+                // The ball is met where it actually is at this instant on its path (early: out in front, late: deep).
+                _contact = PitchPoint(_g.Pitch, (float)s.ContactProgress);
+#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+                if (Haptics) Handheld.Vibrate();
+#endif
+            }
+            return true;
         }
 
-        void OnSwingResolved()
+        void OnPitchResolved()
         {
             var s = _g.LastShot; if (s == null) return;
-            bool swung = _swingT < .5f; // false when the pitch simply went by
-            if (s.Distance > 0)
+            if (s.Contact)
             {
                 Sfx.Play("bat");
                 _park.BoardShot.Set(s.Distance + " FT");
-                // The call at contact; the HOME RUN! celebration follows as the ball clears the wall (see UpdateCelebration).
-                string ev = "EXIT VELOCITY " + DerbyGame.ExitVelocityMph(s.Distance) + " MPH";
-                if (s.HomeRun) { _celebrated = false; _hud.ShowBanner(s.Timing == DerbyTiming.Perfect ? "PERFECT!" : "GOING, GOING...", true, 1f, ev); }
-                else if (s.Foul) _hud.ShowBanner("FOUL BALL", false, 1.3f, s.Timing == DerbyTiming.Early ? "a little early" : "a little late");
-                else _hud.ShowBanner("SHORT OF THE FENCE", false, 1.3f, $"{s.Distance} ft of {s.Fence} ft");
+                string call = s.Timing == DerbyTiming.Perfect ? "PERFECT!" : s.Timing == DerbyTiming.Early ? "EARLY" : "LATE";
+                string ev = "EXIT VELOCITY " + s.ExitVelocity + " MPH";
+                // The call at contact; a home run's celebration follows when the ball leaves the park (UpdateCelebration).
+                if (s.HomeRun) { _celebrated = false; _hud.ShowBanner(call, true, .9f, ev); }
+                else if (s.Foul) _hud.ShowBanner(call, s.Timing == DerbyTiming.Perfect, 1.3f, "FOUL BALL  ·  OUT");
+                else if (s.Grounder) _hud.ShowBanner(call, s.Timing == DerbyTiming.Perfect, 1.3f, "GROUND BALL  ·  OUT");
+                else _hud.ShowBanner(call, s.Timing == DerbyTiming.Perfect, 1.3f, $"{s.Distance} FT  ·  IN THE PARK  ·  OUT");
             }
-            else
-            {
-                Sfx.Play(swung ? "throw" : "mitt");
-                _hud.ShowBanner(swung ? (s.Timing == DerbyTiming.Early ? "TOO EARLY" : "TOO LATE") : "STRIKE", false, .9f, swung ? "swing and a miss" : "pitch went by");
-            }
+            else if (s.Taken && s.Ball) { Sfx.Play("mitt"); _hud.ShowBanner("BALL", true, .7f, "GOOD EYE  ·  NO OUT"); }
+            else if (s.Taken) { Sfx.Play("mitt"); _hud.ShowBanner("STRIKE", false, .9f, "CAUGHT LOOKING  ·  OUT"); }
+            else { Sfx.Play("throw"); _hud.ShowBanner(s.Timing == DerbyTiming.Early ? "EARLY" : "LATE", false, .9f, "SWING AND A MISS  ·  OUT"); }
         }
 
         // ---------------------------------------------------------------- frame
@@ -331,114 +362,125 @@ namespace Bootman.Game
             float dt = Mathf.Min(Time.unscaledDeltaTime, .1f); _clock += dt; _swingT += dt;
             if (_cam.aspect != _lastAspect) Refit();
             _g.Step(dt);
-            if (_g.Attempts != _seenAttempts) { _seenAttempts = _g.Attempts; OnSwingResolved(); }
+            if (_g.Attempts != _seenAttempts) { _seenAttempts = _g.Attempts; OnPitchResolved(); }
             if (_g.Phase == DerbyPhase.Done) RecordRound();
             if (_seenPhase != _g.Phase)
             {
                 if (_g.Phase == DerbyPhase.Done) { Sfx.Play(_g.HomeRuns > 0 ? "cheer" : "buzzer"); ShowDone(); }
                 _seenPhase = _g.Phase;
             }
-            UpdateBall(); UpdateRings(); UpdatePeople(dt); UpdateFirstPerson(); UpdateCelebration(dt); UpdateCamera(dt);
+            UpdatePitcher(dt); UpdateBall(); UpdateRings(); UpdateFirstPerson(); UpdateCelebration(dt); UpdateCamera(dt);
             _hud.SetStats(_g);
         }
 
-        const float FireworksSeconds = 2.4f;
+        const float FireworksSeconds = 1.8f;
 
-        /// <summary>Home-run celebration: once the ball is past the top of its arc the big HOME RUN! call goes up with
-        /// the distance (and NEW PERSONAL BEST! when it beats the session's longest), the crowd roars, the scoreboard
-        /// flashes and fireworks go off over the outfield.</summary>
+        /// <summary>Home-run celebration, starting the moment the ball passes over the fence: the big HOME RUN! call with
+        /// the real distance (and NEW PERSONAL BEST! only when it beats the saved longest home run), the crowd, the
+        /// scoreboard flash and fireworks beyond the outfield. Brief, and gone when the next pitch is live.</summary>
         void UpdateCelebration(float dt)
         {
             var s = _g.LastShot;
-            if (!_celebrated && s != null && s.HomeRun && (!Flying || FlightT >= .42f))
+            if (!_celebrated && s != null && s.HomeRun && (!Flying || FlightU >= s.FenceAt))
             {
                 _celebrated = true; _fireT = 0;
-                bool best = s.Distance > SessionLongest; if (best) SessionLongest = s.Distance;
+                int record = Mathf.Max(_bests.LongestFeet, _roundBestBefore);
+                bool best = _bests.LongestFeet > 0 && s.Distance > record; _roundBestBefore = Mathf.Max(_roundBestBefore, s.Distance);
                 Sfx.Play("cheer", .9f);
-                _hud.ShowBanner("HOME RUN!", true, 1.9f, _g.Streak > 1 ? _g.Streak + " IN A ROW" : null, s.Distance + " FT", best ? "NEW PERSONAL BEST!" : null, true);
+                _hud.ShowBanner("HOME RUN!", true, 1.7f, _g.Streak > 1 ? _g.Streak + " IN A ROW" : null, s.Distance + " FT", best ? "NEW PERSONAL BEST!" : null, true);
             }
             _fireT += dt;
+            if (_g.Phase == DerbyPhase.Playing && _g.Wait <= 0 && _fireT < FireworksSeconds) _fireT = FireworksSeconds; // next pitch: clear the sky
             bool on = _fireT < FireworksSeconds;
-            if (on && s != null && s.HomeRun) _park.BoardShot.Set((int)(_fireT / .32f) % 2 == 0 ? "HOME RUN!" : s.Distance + " FT");
+            if (on && s != null && s.HomeRun) _park.BoardShot.Set((int)(_fireT / .3f) % 2 == 0 ? "HOME RUN!" : s.Distance + " FT");
             else if (!on && _fireT - dt < FireworksSeconds && s != null && s.HomeRun) _park.BoardShot.Set(s.Distance + " FT");
+            bool sparks = on && !ReducedMotion; float fade = 1 - Mathf.Clamp01((_fireT - (FireworksSeconds - .35f)) / .35f);
             for (int i = 0; i < _sparks.Length; i++)
             {
                 int burst = i / SparksPerBurst, k = i % SparksPerBurst;
-                float t = (_fireT - burst * .22f) / 1.25f; bool show = on && t > 0 && t < 1;
+                float t = (_fireT - burst * .13f) / .95f; bool show = sparks && t > 0 && t < 1;
                 _sparks[i].gameObject.SetActive(show);
                 if (!show) continue;
-                // Bursts spread across the sky above the outfield wall; sparks fly out on a sphere and sag as they fade.
-                float spray = -.62f + burst * .27f + (burst % 2) * .08f, height = 34 + (burst * 37 % 5) * 6;
+                // Bursts spread across the sky above and beyond the outfield wall; sparks fly out on a sphere and sag as they fade.
+                float spray = -.5f + burst * .17f + (burst % 2) * .05f, height = 30 + (burst * 37 % 5) * 7;
                 var centre = B.OnField(spray, B.FenceFeet(spray)) + B.Dir(spray) * 55 + Vector3.up * height;
                 float a = k * 2.399963f, z = 1 - 2 * (k + .5f) / SparksPerBurst, r = Mathf.Sqrt(1 - z * z);
                 var dir = new Vector3(Mathf.Cos(a) * r, z, Mathf.Sin(a) * r);
                 float reach = (15 + (burst % 3) * 5f) * (1 - (1 - t) * (1 - t));
                 _sparks[i].localPosition = centre + dir * reach + Vector3.down * (t * t * 5);
-                _sparks[i].localScale = Vector3.one * Mathf.Lerp(2.3f, .4f, t * t);
+                _sparks[i].localScale = Vector3.one * Mathf.Lerp(2.3f, .4f, t * t) * fade;
             }
         }
 
-        public bool Flying => _g.Wait > 0 && _g.LastShot != null && _g.LastShot.Distance > 0;
-        float FlightT => Mathf.Clamp01(1 - (float)(_g.Wait / _g.ShotDuration));
+        /// <summary>A batted ball is in the air (or bouncing).</summary>
+        public bool Flying => _g.Wait > 0 && _g.LastShot != null && _g.LastShot.Contact;
+        /// <summary>0..1 along the batted ball's path: a short hit-stop on the bat, the flight, then a beat on the ground.</summary>
+        public float FlightU => Mathf.Clamp01((SinceContact - HitStop) / Mathf.Min(FlightSeconds, Mathf.Max(.1f, (float)_g.ShotDuration - HitStop - LandHold)));
+        float SinceContact => (float)(_g.ShotDuration - _g.Wait);
 
-        /// <summary>Where a batted ball is at t (0..1 of its flight): straight along the spray angle to the distance the
-        /// domain gave it, on a sine arc. Home runs come down into the bleachers behind the wall.</summary>
-        public static Vector3 FlightPoint(DerbyShot s, float t)
+        /// <summary>Where a batted ball is at u (0 = contact, 1 = landing): from the point of contact along the spray
+        /// direction, on the parabola the domain worked out (carry and apex in real feet).</summary>
+        public static Vector3 FlightPoint(DerbyShot s, float u, Vector3 contact)
         {
-            var ground = B.OnField((float)s.Spray, s.Distance * t);
-            float apex = Mathf.Max(4f, s.Distance * B.Ft * .24f);
-            ground.y = 1f * (1 - t) + Mathf.Sin(t * Mathf.PI) * apex + (s.HomeRun ? (B.WallHeight + 2.5f) * t : 0);
-            return ground;
+            var p = contact + B.Dir((float)s.Spray) * ((float)s.CarryFeet * B.Ft * u);
+            p.y = s.Grounder ? Mathf.Lerp(contact.y, .05f, Mathf.Clamp01(u * 5)) + Mathf.Abs(Mathf.Sin(u * Mathf.PI * 4)) * .3f * (1 - u)
+                             : (float)s.HeightFeetAt(u, contact.y / B.Ft) * B.Ft;
+            return p;
         }
 
-        /// <summary>Where the pitch is at a pitch progress (0 = release, 1 = plate, beyond = past the batter).</summary>
+        static readonly Vector3 ReleasePoint = new Vector3(-.28f, 1.75f, B.ReleaseZ);
+
+        /// <summary>Where the pitch is at a pitch progress (0 = release, 1 = crossing the plate, beyond = past the
+        /// batter). It crosses at the pitch's own location: inside the ring for a strike, outside it for a ball.</summary>
         public static Vector3 PitchPoint(DerbyPitch p, float progress)
         {
+            var cross = B.ContactPoint + new Vector3((float)p.X, (float)p.Y, 0) * ZoneRadius;
             float c = Mathf.Clamp01(progress), bend = Mathf.Sin(Mathf.PI * c);
-            return new Vector3(bend * (float)p.Break / 34f * .9f, Mathf.Lerp(1.85f, .95f, progress) + bend * .28f, B.ReleaseZ * (1 - progress));
+            var at = Vector3.LerpUnclamped(ReleasePoint, cross, progress);
+            return at + new Vector3(bend * (float)p.Break / 34f * .55f, bend * .3f, 0);
         }
 
         void UpdateBall()
         {
             Vector3 pos; bool show = true; float size = .074f;
+            var stage = _g.Stage;
             if (Flying)
             {
-                var s = _g.LastShot; float t = FlightT; pos = FlightPoint(s, t);
-                size = .16f + pos.magnitude * .011f; // keep the ball readable all the way to the fence
-                for (int i = 0; i < TrailDots; i++)
-                {
-                    float ti = (i + 1) / (float)(TrailDots + 1); bool on = false && ti < t; // the golden line replaces the dots
-                    _trail[i].gameObject.SetActive(on);
-                    if (on) { var tp = FlightPoint(s, ti); _trail[i].localPosition = tp; _trail[i].localScale = Vector3.one * (.1f + tp.magnitude * .006f); }
-                }
+                var s = _g.LastShot; pos = FlightPoint(s, FlightU, _contact);
+                size = Mathf.Min(.5f, .075f + (pos - _camPos).magnitude * .0032f); // readable at the fence without ballooning
             }
-            else
+            else if (_g.Phase == DerbyPhase.Playing && stage == DerbyPitchStage.Flight)
             {
-                for (int i = 0; i < TrailDots; i++) _trail[i].gameObject.SetActive(false);
-                if (_g.Phase == DerbyPhase.Playing && _g.Wait <= 0) { pos = PitchPoint(_g.Pitch, (float)Math.Min(1.18, _g.PitchProgress)); size = .11f; }
-                else { pos = PitchPoint(_g.Pitch ?? _g.PitchDeck[0], 0); show = _g.Phase != DerbyPhase.Playing; } // swing and a miss: ball is in the mitt
+                // Out of the pitcher's hand: the first tenth of the flight blends from his real hand position onto the path.
+                float p = (float)_g.PitchProgress; pos = PitchPoint(_g.Pitch, p);
+                if (p < .1f) pos = Vector3.Lerp(_releaseHand, pos, p / .1f);
+                size = .085f;
             }
+            else if (_g.Phase == DerbyPhase.Playing && (stage == DerbyPitchStage.Set || stage == DerbyPitchStage.Windup))
+            {
+                pos = transform.InverseTransformPoint(_pitcher.HandR.position); _releaseHand = pos;
+            }
+            else { pos = PitchPoint(_g.Pitch ?? _g.PitchDeck[0], 1.2f); show = false; } // in the catcher's mitt, or between rounds
             UpdateTrail();
             _ball.gameObject.SetActive(show); _ball.localPosition = pos; _ball.localScale = Vector3.one * size;
-            _shadow.SetActive(show); _shadow.transform.localPosition = new Vector3(pos.x, pos.z > B.MoundZ - 3 && pos.z < B.MoundZ + 3 ? .26f : .03f, pos.z);
+            _shadow.SetActive(show && pos.y > .08f); _shadow.transform.localPosition = new Vector3(pos.x, pos.z > B.MoundZ - 3 && pos.z < B.MoundZ + 3 ? .26f : .03f, pos.z);
             float sc = size * 2.4f + pos.y * .05f; _shadow.transform.localScale = new Vector3(sc, sc, 1);
         }
 
-        /// <summary>The line runs from the sweet spot on the barrel along the exact flight path to the ball.</summary>
+        /// <summary>The golden line starts at the fixed point of contact and follows the exact flight path to the ball.
+        /// Its origin does not move with the bat's follow-through.</summary>
         void UpdateTrail()
         {
-            bool on = Flying && FlightT > .01f; _trailLine.enabled = on;
+            bool on = Flying && FlightU > .002f; _trailLine.enabled = on;
             if (!on) return;
-            var s = _g.LastShot; float t = FlightT; var start = transform.InverseTransformPoint(SweetSpot);
-            for (int i = 0; i < TrailPoints; i++)
-            {
-                float u = i / (float)(TrailPoints - 1); var p = FlightPoint(s, t * u);
-                // ease the first stretch from the barrel onto the flight path so the line leaves the bat cleanly
-                _trailPts[i] = transform.TransformPoint(Vector3.Lerp(start, p, Mathf.Clamp01(t * u / .06f)));
-            }
+            var s = _g.LastShot; float u = FlightU;
+            for (int i = 0; i < TrailPoints; i++) _trailPts[i] = transform.TransformPoint(FlightPoint(s, u * i / (TrailPoints - 1f), _contact));
             _trailLine.positionCount = TrailPoints; _trailLine.SetPositions(_trailPts);
-            float far = FlightPoint(s, t).magnitude;
-            _trailLine.startWidth = .03f; _trailLine.endWidth = .04f + far * .0045f;
+            float far = (FlightPoint(s, u, _contact) - _contact).magnitude;
+            _trailLine.startWidth = .02f; _trailLine.endWidth = .035f + far * .004f;
+            // once the ball is down the trail fades out, so it is gone before the next pitch
+            float fade = u < 1 ? 1 : Mathf.Clamp01(1 - (SinceContact - HitStop - FlightSeconds) / .45f);
+            _trailLine.startColor = new Color(1f, .78f, .2f, .25f * fade); _trailLine.endColor = new Color(1f, .93f, .6f, .95f * fade);
         }
 
         /// <summary>Timing cue at the plate, as in the web game: the contact ring turns green and bold while a swing would
@@ -447,36 +489,44 @@ namespace Bootman.Game
         {
             bool live = _g.Phase == DerbyPhase.Playing && _g.Wait <= 0;
             _park.ContactRing.SetActive(_g.Phase == DerbyPhase.Playing);
-            BeerPongArt.SetTint(_park.ContactRing, ContactRingReady ? new Color(.7f, 1f, .68f, 1f) : new Color(1f, .88f, .55f, .5f));
-            _park.ContactRing.transform.localScale = Vector3.one * (ContactRingReady ? .54f : .46f);
+            bool ready = ContactRingReady;
+            BeerPongArt.SetTint(_park.ContactRing, ready ? new Color(.7f, 1f, .68f, 1f) : new Color(1f, .88f, .55f, .55f));
+            _park.ContactRing.transform.localScale = Vector3.one * (ZoneRadius * 2 * (ready ? 1.12f : 1f));
             float p = (float)_g.PitchProgress;
-            bool approach = live && p > 0 && p < 1;
+            bool approach = live && _g.Released && p < 1;
             _park.ApproachRing.SetActive(approach);
             if (approach)
             {
-                _park.ApproachRing.transform.localScale = Vector3.one * (.46f + (1 - p) * 1.5f);
-                BeerPongArt.SetTint(_park.ApproachRing, new Color(1, 1, 1, .15f + p * .55f));
+                _park.ApproachRing.transform.localScale = Vector3.one * (ZoneRadius * 2 * (1 + (1 - p) * 2.6f));
+                BeerPongArt.SetTint(_park.ApproachRing, new Color(1, 1, 1, .12f + p * .5f));
             }
+            // From half way in, a faint dot shows where this pitch will cross: inside the ring is a strike.
+            bool mark = approach && p > .45f; _marker.SetActive(mark);
+            if (mark) { _marker.transform.localPosition = PitchPoint(_g.Pitch, 1) + Vector3.back * .01f; BeerPongArt.SetTint(_marker, new Color(1, 1, 1, Mathf.Clamp01((p - .45f) * 2.2f) * .9f)); }
         }
 
-        void UpdatePeople(float dt)
+        /// <summary>Pitcher on the mound, driven by the pitch clock: set, windup, release, follow-through, reset. After
+        /// contact he turns to watch the ball and stays there through the celebration.</summary>
+        void UpdatePitcher(float dt)
         {
-            // Pitcher: wind up during the delay, release as the pitch leaves, recover.
-            float pw = 0, pr = 0;
-            if (_g.Phase == DerbyPhase.Playing && _g.Wait <= 0)
+            float wind = .12f, rel = 0; var stage = _g.Phase == DerbyPhase.Playing ? _g.Stage : DerbyPitchStage.Resolved;
+            if (stage == DerbyPitchStage.Windup) wind = Mathf.Lerp(.12f, 1f, Mathf.SmoothStep(0, 1, (float)_g.WindupProgress));
+            else if (stage == DerbyPitchStage.Flight)
             {
-                float since = (float)(_g.Time - _g.Turn), delay = (float)_g.Pitch.Delay;
-                pw = Mathf.Clamp01(since / delay); pr = Mathf.Clamp01((since - delay + .08f) / .16f) * Mathf.Clamp01(1.4f - (since - delay));
-                if (since > delay) pw = Mathf.Clamp01(1 - (since - delay) / .2f);
+                float since = (float)(_g.Time - _g.ReleaseTime);
+                rel = Mathf.Clamp01(since / .14f) * Mathf.Clamp01(1.5f - since / .6f); // snap through, hold the follow-through, recover
+                wind = Mathf.Clamp01(1 - since / .12f);
             }
-            _pitcher.PoseThrow(pw, pr);
+            _pitcher.PoseThrow(wind, rel);
+            var home = transform.TransformDirection(Vector3.back);
+            _pitcher.Face(Flying ? transform.TransformPoint(_ball.localPosition) - _pitcher.transform.position : home);
         }
 
         void UpdateCamera(float dt)
         {
             // Follow a batted ball: ease the view toward it, then settle back for the next pitch.
             _follow = Mathf.MoveTowards(_follow, Flying ? 1 : 0, dt / (Flying ? .35f : .5f));
-            float k = Mathf.SmoothStep(0, 1, _follow) * .42f; // a glance up after the ball; the arms and bat stay in view
+            float k = ReducedMotion ? 0 : Mathf.SmoothStep(0, 1, _follow) * .28f; // a glance after the ball; still first person, arms and bat in view
             var look = Quaternion.LookRotation(_ball.localPosition - _camPos);
             _cam.transform.localRotation = Quaternion.Slerp(_camRot, look, Flying ? k : k * .5f);
             _cam.transform.localPosition = _camPos;

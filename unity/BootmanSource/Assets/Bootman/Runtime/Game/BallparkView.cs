@@ -9,7 +9,8 @@ namespace Bootman.Game
     /// down both lines, a green scoreboard in right-centre, light towers and a tree line under a sunset sky.
     /// Home plate is the origin, +Z is straight-away centre field. Spray is the angle from centre in radians (the
     /// domain's DerbyShot.Spray): positive goes to +X; beyond 0.79 either way is foul territory.
-    /// Distances are real: feet from the domain times 0.3048, so the painted 365 / 385 / 365 are the fence the rules use.
+    /// Distances are real: feet from the domain times 0.3048, so the painted 365 / 385 / 365 are the fence the rules use
+    /// (365 ft down the lines rising to 385 ft in centre).
     /// TEMPORARY ART: primitive geometry with procedural textures (see ASSET_REQUESTS.md).
     /// </summary>
     public static class BallparkView
@@ -129,7 +130,7 @@ namespace Bootman.Game
                 // bunting along the top of the wall
                 BeerPongArt.NoShadows(Shapes.Cyl("Bunting", root, mid + outward * -.24f + Vector3.up * (WallHeight + .75f), 1.3f, .05f, Mats.Get(i % 3 == 0 ? "#c8392f" : i % 3 == 1 ? "#f4f1e6" : "#24467c", .2f), new Vector3(90, yaw + 0, 0)));
             }
-            foreach (var (spray, label) in new[] { (-.6f, "365 FT"), (.13f, "385 FT"), (.6f, "365 FT") })
+            foreach (var (spray, label) in new[] { (-.36f, "365 FT"), (.11f, "385 FT"), (.56f, "365 FT") })
                 new DotSign("FenceSign", root, OnField(spray, FenceFeet(spray), 1.5f) - Dir(spray) * 1.6f, label, Mats.Hex("#e9e4d2"), 2f, 0, spray * Mathf.Rad2Deg);
             // Flag pole in centre field
             var fp = OnField(-.1f, FenceFeet(.1f)) + Dir(-.1f) * 13;
