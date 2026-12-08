@@ -909,6 +909,8 @@ namespace Bootman.Tests
             var guide = c.GuideBegin(); Assert.AreSame(helper, guide); Assert.AreEqual("guiding", guide.Phase); Assert.AreEqual(2, guide.Targets.Count);
             foreach (var t in guide.Targets) { var j = s.Job(t.SlotId); Assert.AreEqual("service", Lots.AreaOf(t.SlotId)); Assert.IsTrue(PatrolEngine.Profile(j).Eligible); Assert.AreEqual(JobStatus.Parked, j.Status); }
             Assert.IsNull(PatrolEngine.Validate(s)); Assert.AreSame(guide, c.GuideBegin(), "asking again resumes the same visit");
+            string pointed = guide.Targets[0].SlotId; Assert.IsTrue(PatrolEngine.Inspect(s, pointed)); Assert.IsTrue(PatrolEngine.Install(s, pointed));
+            Assert.IsNull(PatrolEngine.Validate(s), "booting the car he points at is normal play");
             Assert.IsFalse(c.GuideFinish(guide.Id), "he has not finished pointing");
             foreach (var stage in Community.GuideStages) Assert.IsTrue(c.GuideUpdate(guide.Id, stage, 1));
             Assert.IsFalse(c.GuideUpdate(guide.Id, "emerge", 0), "stages never go backwards");

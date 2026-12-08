@@ -152,9 +152,10 @@ namespace Bootman.Domain
                 if (h == null || h.Id < 1 || h.Id > c.TotalBooted || !helpers.Add(h.Id) || Areas.Get(h.OriginArea) == null || h.OtherBoots < 0 || h.Targets == null) return "community helper";
                 if (h.Phase != "waiting" && h.Phase != "ready" && h.Phase != "guiding" || Array.IndexOf(GuideStages, h.Stage) < 0 || !(h.Elapsed >= 0 && h.Elapsed <= 30)) return "community helper";
                 if (h.Phase != "waiting" && (!h.Departed || h.OtherBoots < 2)) return "community helper";
-                // The cars he points at must still be there: once guiding starts they are parked violations in the Rear lot.
+                // He points at two Rear lot bays. Bootman may boot those cars mid-visit, or they may be paid off and leave, so the
+                // car itself is not checked (the web game's restore rejected such saves); the scene skips a target whose serial changed.
                 if (h.Phase == "guiding" && (h.Targets.Count != 2 || h.Targets[0] == null || h.Targets[1] == null || h.Targets[0].SlotId == h.Targets[1].SlotId ||
-                    h.Targets.Any(t => !(s.Job(t.SlotId) is Job j && Lots.AreaOf(t.SlotId) == GuideArea && j.Vehicle.Serial == t.Serial && j.Status == JobStatus.Parked)))) return "community guide";
+                    h.Targets.Any(t => Lots.AreaOf(t.SlotId) != GuideArea || t.Serial < 1 || t.Serial >= s.NextSerial))) return "community guide";
                 if (h.Phase != "guiding" && h.Targets.Count != 0) return "community guide";
             }
             if (c.Donated != (c.Helpers.Count + c.Completed) * Donation) return "community ledger";
