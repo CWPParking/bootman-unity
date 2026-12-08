@@ -208,6 +208,11 @@ namespace Bootman.Domain
             if (PatrolEngine.IsReplay(s, operationId)) return new AlexAnswer { Reason = "duplicate" };
             var help = CheckHelp(s);
             if (help != null) return new AlexAnswer { Ok = true, NeedsHelp = true, SlotId = help.SlotId, HelpKind = help.Kind };
+            if (Rival.Targets(s, job.SlotId))
+            {   // the rival has picked Alex's customer: Bootman takes the job over (the boots stay Alex's)
+                job.Worker = ""; r.Pending = new AlexPending(); r.Coaching = "handoff"; r.ReportOpen = true; s.Revision++;
+                return new AlexAnswer { Ok = true, Handoff = true, SlotId = job.SlotId };
+            }
             var c = job.Customer;
             if (c.Upset && !c.ManagerChecked)
             {

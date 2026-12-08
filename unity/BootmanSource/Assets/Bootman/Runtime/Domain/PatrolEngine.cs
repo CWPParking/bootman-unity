@@ -50,13 +50,16 @@ namespace Bootman.Domain
 
         /// <summary>Lifetime earnings from parking work (fees, repairs, tips, upgrade tips) net of Alex's discounts and commission.</summary>
         public static int Earned(GameState s) => s.Paid * Rules.Payment + s.RepairsPaid * (Rules.CrashPayment - Rules.Payment) + s.TipsTotal
-            + EquipmentRules.RewardTotal(s.UpgradeRewards) - s.Rookie.Discounts * Alex.DiscountAmount - s.Rookie.CommissionTotal;
+            + EquipmentRules.RewardTotal(s.UpgradeRewards) - s.Rookie.Discounts * Alex.DiscountAmount - s.Rookie.CommissionTotal - Appeals.DiscountTotal(s.Mercy);
 
         /// <summary>What the wallet must hold: starting credits + verified grants + earnings - everything spent.</summary>
         public static int ExpectedCredits(GameState s) => Rules.StartingCredits + s.FastPass.Funding + Earned(s)
             - s.Rookie.InvestCost - ShopRules.Spending(s.Shop) - s.Equipment.Spent;
 
-        public static bool IsReplay(GameState s, string operationId) => operationId != null && operationId == s.LastOperationId;
+        public const int OperationMemory = 100;
+
+        /// <summary>True when this caller-supplied operation id was already committed (a retried request).</summary>
+        public static bool IsReplay(GameState s, string operationId) => operationId != null && (operationId == s.LastOperationId || s.RecentOperations.Contains(operationId));
 
         static bool ArrivalTarget(GameState s, string id) => s.Arrival.Active && s.Arrival.SlotId == id;
 
@@ -111,7 +114,13 @@ namespace Bootman.Domain
             return true;
         }
 
-        internal static void Commit(GameState s, string op) { s.Revision++; s.LastOperationId = op ?? ("op-" + s.Revision); }
+        internal static void Commit(GameState s, string op)
+        {
+            s.Revision++; s.LastOperationId = op ?? ("op-" + s.Revision);
+            if (op == null) return;
+            s.RecentOperations.Add(op);
+            if (s.RecentOperations.Count > OperationMemory) s.RecentOperations.RemoveRange(0, s.RecentOperations.Count - OperationMemory);
+        }
 
         static IEnumerable<int> ActiveQuipKeys(GameState s, Func<Customer, int> pick, Job except)
             => s.Jobs.Where(j => j != except && j.Status == JobStatus.Booted && j.Customer.Present).Select(j => pick(j.Customer)).Where(i => i >= 0);
@@ -192,17 +201,31 @@ namespace Bootman.Domain
             return true;
         }
 
-        public static int RemovalFee(GameState s, string id) { var c = s.Job(id)?.Customer; return c != null && c.Present && c.CrashCase ? Rules.CrashPayment : Rules.Payment; }
+        public static int RemovalFee(GameState s, string id) { var c = s.Job(id)?.Customer; return c == null || !c.Present ? Rules.Payment : c.CrashCase ? Rules.CrashPayment : Appeals.Fee(c.Appeal); }
 
         /// <summary>True when Bootman himself can take this payment (Alex's own jobs go through Alex.Collect).</summary>
         public static bool CanCollect(GameState s, string id)
         {
             var job = s.Job(id);
-            return job != null && job.Worker != Alex.Id && !(s.Rookie.Help.Present && s.Rookie.Help.SlotId == id) && Collectable(job);
+            return job != null && job.Worker != Alex.Id && !(s.Rookie.Help.Present && s.Rookie.Help.SlotId == id) && Collectable(job)
+                && !Rival.Targets(s, id) && !Appeals.Pending(job.Customer);
         }
 
         static bool Collectable(Job job) => job.Status == JobStatus.Booted && job.Wait <= 0 && job.Customer.Present && !job.Customer.NeedsGreeting
             && (!job.Customer.CrashCase || job.Customer.CrashStage == CrashStage.Ready);
+
+        /// <summary>Why Bootman cannot take this payment yet, or null when he can.</summary>
+        public static string CollectBlocker(GameState s, string id)
+        {
+            var job = s.Job(id);
+            if (job == null || job.Status != JobStatus.Booted || job.Wait > 0 || !job.Customer.Present) return "not ready";
+            if (job.Worker == Alex.Id || s.Rookie.Help.Present && s.Rookie.Help.SlotId == id) return "alex";
+            if (job.Customer.NeedsGreeting) return "greeting";
+            if (job.Customer.CrashCase && job.Customer.CrashStage != CrashStage.Ready) return "crash";
+            if (Rival.Targets(s, id)) return "rival";
+            if (Appeals.Pending(job.Customer)) return "appeal";
+            return null;
+        }
 
         /// <summary>One atomic payment: fee, both boots back to stock, tip every 10th paid collection.</summary>
         public static bool Collect(GameState s, string id, IRandom rng, string operationId = null)
@@ -218,9 +241,12 @@ namespace Bootman.Domain
         internal static void CollectCore(GameState s, Job job, IRandom rng, AlexResult outcome)
         {
             bool alex = outcome != null; var c = job.Customer;
-            bool crash = c.CrashCase, free = alex && outcome.Kind == AlexKind.Free, receptive = !c.Upset || c.Calmed;
-            int fee = alex ? outcome.Received : crash ? Rules.CrashPayment : Rules.Payment, commission = alex ? outcome.Commission : 0;
+            var relief = !alex && !c.CrashCase && c.Appeal.Present ? c.Appeal.Decision : Relief.None; string appealId = relief != Relief.None ? c.Appeal.Id : "";
+            bool crash = c.CrashCase, free = alex ? outcome.Kind == AlexKind.Free : relief == Relief.Free, receptive = !c.Upset || c.Calmed;
+            int fee = alex ? outcome.Received : crash ? Rules.CrashPayment : Appeals.Fee(c.Appeal), commission = alex ? outcome.Commission : 0;
             int serial = job.Vehicle.Serial; string id = job.SlotId;
+            if (relief == Relief.Discount) s.Mercy.Discounted++;
+            if (relief == Relief.Free) s.Mercy.Free++;
             if (crash) s.RepairsPaid++;
             job.Status = JobStatus.Vacant; job.Wait = 0; job.VacantVisits = 1 + Roll(rng, 2); job.Inspected = false;
             job.Customer = new Customer(); job.Worker = ""; job.BootOwner = "";
@@ -233,8 +259,9 @@ namespace Bootman.Domain
                 if (!alex) ShopRules.ConsumeEnergyJob(s, SpeedKind.Collection);
                 if (s.Paid % Rules.TipEvery == 0) { tip = (1 + Roll(rng, 2)) * 10; s.TipsTotal += tip; s.Credits += tip; }
             }
-            s.LastCollection = new LastCollection { Present = true, SlotId = id, Serial = serial, PaidNumber = s.Paid, Fee = fee, Tip = tip, Crash = crash, Worker = alex ? Alex.Id : "", Commission = commission, Free = free };
+            s.LastCollection = new LastCollection { Present = true, SlotId = id, Serial = serial, PaidNumber = s.Paid, Fee = fee, Tip = tip, Crash = crash, Worker = alex ? Alex.Id : "", Commission = commission, Free = free, Relief = relief, AppealId = appealId };
             if (!free) s.LastCollection.UpgradeTip = EquipmentRules.AwardUpgradeTips(s, alex, receptive, rng, out s.LastCollection.JokeIndex);
+            if (!free) Rival.OnPaid(s, rng);
         }
 
         // ---------- Arrivals / refill (traffic.js + refillArea) ----------
@@ -344,6 +371,9 @@ namespace Bootman.Domain
         public static bool Upgrade(GameState s)
         {
             if (s == null || s.Schema < 1 || s.Schema > Rules.SaveSchema) return false;
+            s.Mercy ??= new MercyState(); s.RivalQueue ??= new List<RivalEvent>(); s.RecentOperations ??= new List<string>();
+            if (s.Schema == 1) { s.RivalsCompleted = Math.Max(0, s.Paid) / Rival.Every; s.RivalQueue.Clear(); } // visits missed by the prototype count as done
+            if (s.Jobs != null) foreach (var j in s.Jobs) if (j?.Customer != null) j.Customer.Appeal ??= new CustomerAppeal();
             s.Shop ??= new ShopState(); s.Rookie ??= new RookieState(); s.UpgradeRewards ??= new UpgradeRewards(); s.FastPass ??= new FastPassState();
             if (s.Equipment == null || s.Equipment.Entries == null || s.Equipment.Entries.Count == 0) s.Equipment = EquipmentRules.Fresh();
             if (s.Jobs != null) foreach (var j in s.Jobs) if (j != null) { j.Worker ??= ""; j.BootOwner ??= ""; }
@@ -361,7 +391,8 @@ namespace Bootman.Domain
             if (s.Paid < 0 || s.TipsTotal < 0 || s.Inspections < 0 || s.NextCustomer < 1) return "counters";
             if (s.Level != ShopRules.LevelFor(s)) return "level";
             if (s.RepairsPaid < 0 || s.RepairsPaid > s.Paid || s.RepairsPaid > s.NextCustomer / Rules.CrashEvery) return "repairs";
-            var part = ShopRules.Validate(s) ?? Alex.Validate(s) ?? EquipmentRules.Validate(s);
+            if (s.RecentOperations.Count > OperationMemory || s.RecentOperations.Any(o => o == null)) return "operations";
+            var part = ShopRules.Validate(s) ?? Alex.Validate(s) ?? EquipmentRules.Validate(s) ?? Appeals.Validate(s) ?? Rival.Validate(s);
             if (part != null) return part;
             // The wallet is fully derived from recorded work, grants and purchases; any mismatch is tampering.
             if (s.Credits != ExpectedCredits(s)) return "ledger";

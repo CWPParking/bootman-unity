@@ -75,7 +75,8 @@ namespace Bootman.Game
         public void TestInspect(string id) { _selected = id; DoInspect(id); }
         public void TestInstall(string id) { _selected = id; DoInstall(id); }
         public void TestGreet(string id) => DoGreet(id, null);
-        public void TestCollect(string id) { _selected = id; DoCollect(id); }
+        /// <summary>Collects at the normal fee; a customer's story (one in four) is answered "no" so tests stay deterministic.</summary>
+        public void TestCollect(string id) { _selected = id; DoCollect(id); if (Appeals.Pending(_s.Job(id)?.Customer) && Appeals.Answer(_s, id, false)) DoCollect(id); }
         public void TestCrash(string id) { _selected = id; DoCrash(id); }
         public void TestUseStore(ISaveStore store) => _store = store;
         public BeerPongDirector TestOpenBeerPong() { OpenBeerPong(); return _pong; }
@@ -490,17 +491,38 @@ namespace Bootman.Game
                 m.Quote = quip?.Line; m.QuoteBy = "Driver";
                 m.Buttons.Add(new SheetButton { Label = "LISTEN & RESPOND", Style = ButtonStyle.Secondary, OnClick = () => DoGreet(job.SlotId, quip) });
             }
+            else if (Appeals.Pending(job.Customer))
+            {
+                // The customer asks for a break (appeals.js). Bootman's choice sets the fee; both boots return either way.
+                var a = job.Customer.Appeal; var story = Appeals.Get(a.Id); string id = job.SlotId;
+                m.Key = $"{id}:{job.Vehicle.Serial}:appeal:{a.Stage}:{_busy}";
+                m.Subtitle = story.Eyebrow; m.Quote = story.Lines[0].Text; m.QuoteBy = "Driver";
+                m.Headline = a.Stage == AppealStage.Question ? "Give this driver a break?" : "How would you like to help?"; m.HeadlineTone = Tone.Neutral;
+                m.Note = string.Join("\n", story.Lines.Skip(1).Select(l => l.Speaker + ": “" + l.Text + "”"));
+                if (a.Stage == AppealStage.Question)
+                {
+                    m.Buttons.Add(new SheetButton { Label = "YES · OFFER A BREAK", Style = ButtonStyle.Primary, OnClick = () => { if (Appeals.Answer(_s, id, true)) Save(); } });
+                    m.Buttons.Add(new SheetButton { Label = "NO · CHARGE 7.5 CREDITS", Style = ButtonStyle.Secondary, OnClick = () => { if (Appeals.Answer(_s, id, false)) Save(); } });
+                }
+                else
+                {
+                    m.Buttons.Add(new SheetButton { Label = "CHARGE 3 CREDITS", Style = ButtonStyle.Primary, OnClick = () => { if (Appeals.ChooseRelief(_s, id, Relief.Discount)) Save(); } });
+                    m.Buttons.Add(new SheetButton { Label = "REMOVE FOR FREE", Style = ButtonStyle.Gold, OnClick = () => { if (Appeals.ChooseRelief(_s, id, Relief.Free)) Save(); } });
+                    m.Buttons.Add(new SheetButton { Label = "CHARGE THE NORMAL 7.5 CREDITS", Style = ButtonStyle.Secondary, OnClick = () => { if (Appeals.Answer(_s, id, false)) Save(); } });
+                }
+            }
             else
             {
                 var c = job.Customer; var quip = c.PatientQuipIndex >= 0 ? Dialogue.PatientQuips[c.PatientQuipIndex] : null;
-                int fee = c.CrashCase ? Rules.CrashPayment : Rules.Payment;
+                int fee = PatrolEngine.RemovalFee(_s, job.SlotId);
                 bool can = PatrolEngine.CanCollect(_s, job.SlotId) && !_busy;
                 m.Key = $"{job.SlotId}:{job.Vehicle.Serial}:collect:{can}";
                 m.Subtitle = "Driver ready to pay";
                 m.Quote = quip?.Line; m.QuoteBy = quip != null ? "Driver" : null;
                 m.Note = quip?.Reply != null ? "Bootman: “" + quip.Reply + "”" : busyNote;
                 if (c.CrashCase) m.Note = busyNote ?? "The driver owes 15 credits for boot repair and removal.";
-                m.Buttons.Add(new SheetButton { Label = $"COLLECT {Rules.FormatCredits(fee)} & REMOVE BOTH", Enabled = can, Style = ButtonStyle.Primary, OnClick = () => DoCollect(job.SlotId) });
+                if (c.Appeal.Present) m.Note = fee == 0 ? "Bootman waived the fee." : fee < Rules.Payment ? "Bootman offered a 3-credit removal." : "Bootman kept the normal 7.5-credit fee.";
+                m.Buttons.Add(new SheetButton { Label = fee == 0 ? "REMOVE BOTH BOOTS FOR FREE" : $"COLLECT {Rules.FormatCredits(fee)} & REMOVE BOTH", Enabled = can, Style = ButtonStyle.Primary, OnClick = () => DoCollect(job.SlotId) });
             }
             return m;
         }
@@ -560,12 +582,15 @@ namespace Bootman.Game
         {
             if (_busy) return;
             var job = _s.Job(id); var vehicle = job.Vehicle.Clone();
+            // One removal call in four comes with a story: it has to be answered before the fee is taken.
+            if (Appeals.Prepare(_s, id, _rng)) { Save(); if (Appeals.Pending(job.Customer)) return; }
             var speed = ShopRules.Speed(_s, SpeedKind.Collection);
             int levelBefore = _s.Level;
             if (!PatrolEngine.Collect(_s, id, _rng, "collect-" + vehicle.Serial)) return;
             Save(); // committed: one payment, both boots returned to stock
             var lc = _s.LastCollection;
-            _hud.Toast($"CHA-CHING!  +{Rules.FormatCredits(lc.Fee)} credits", Hud.Gold, 2.6f);
+            if (lc.Free) _hud.Toast("Fee waived. Both boots are coming off.", Hud.Cream, 2.6f);
+            else _hud.Toast($"CHA-CHING!  +{Rules.FormatCredits(lc.Fee)} credits", Hud.Gold, 2.6f);
             if (lc.Tip > 0) _hud.Toast($"Tip! +{Rules.FormatCredits(lc.Tip)} credits", Hud.Green, 3f);
             if (lc.JokeIndex >= 0) _hud.Toast("Bootman: “" + Jokes.Lines[lc.JokeIndex] + "”", Hud.Cream, 3.5f);
             if (lc.UpgradeTip > 0) _hud.Toast($"Bonus tip! +{Rules.FormatCredits(lc.UpgradeTip)} credits", Hud.Green, 3f);

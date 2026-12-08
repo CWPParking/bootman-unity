@@ -63,6 +63,8 @@ namespace Bootman.Domain
         public bool Detour;               // every 10th customer kicks a tire and a bush before paying (presentation)
         public bool CalmChecked, Calmed;  // customer-service handbook roll (upgrade-gameplay.js tryCalmCustomer)
         public bool ManagerChecked, ManagerResolved; // Alex: "I want to speak to your manager"
+        public bool AppealChecked;        // the one-in-four story roll has been made for this customer
+        public CustomerAppeal Appeal = new CustomerAppeal();
 
         public bool NeedsGreeting => Present && ((Upset && !Greeted) || (LateQuipIndex >= 0 && !LateRemarkDone));
     }
@@ -101,6 +103,8 @@ namespace Bootman.Domain
         public int Commission; public bool Free;
         public int UpgradeTip;          // joke book / bobblehead bonus (tenths)
         public int JokeIndex = -1;      // Jokes.Lines index Bootman told, -1 = none
+        public Relief Relief;           // Bootman's answer to a customer's story (None = no story)
+        public string AppealId = "";
     }
 
     [Serializable]
@@ -130,6 +134,12 @@ namespace Bootman.Domain
         public UpgradeRewards UpgradeRewards = new UpgradeRewards();
         public RookieState Rookie = new RookieState();
         public FastPassState FastPass = new FastPassState();
+        public MercyState Mercy = new MercyState();
+        public List<RivalEvent> RivalQueue = new List<RivalEvent>();
+        public int RivalsCompleted;
+        /// <summary>The last 100 caller-supplied operation ids. A request retried with one of these is never applied twice,
+        /// even when other transactions were committed in between.</summary>
+        public List<string> RecentOperations = new List<string>();
 
         public Job Job(string slotId) { foreach (var j in Jobs) if (j.SlotId == slotId) return j; return null; }
     }
