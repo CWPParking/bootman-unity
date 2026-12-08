@@ -74,7 +74,7 @@ namespace Bootman.Domain
             if (h == null) return null;
             if (h.Phase == "ready")
             {
-                var targets = s.JobsIn(GuideArea).Where(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j)?.Eligible == true).Take(2).ToList();
+                var targets = s.JobsIn(GuideArea).Where(j => !Secret.Special(s, j.SlotId) && j.Status == JobStatus.Parked && PatrolEngine.Profile(j)?.Eligible == true).Take(2).ToList();
                 if (targets.Count < 2) return null;
                 h.Targets = targets.Select(j => new HelperTarget { SlotId = j.SlotId, Serial = j.Vehicle.Serial }).ToList();
                 h.Phase = "guiding"; h.Stage = "emerge"; h.Elapsed = 0; s.Revision++;

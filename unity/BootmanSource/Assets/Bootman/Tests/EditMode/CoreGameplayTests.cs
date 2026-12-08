@@ -741,7 +741,7 @@ namespace Bootman.Tests
             Assert.AreEqual(start - 150 - 250, s.Credits); Assert.AreEqual(1, s.Shop.Energy.Purchases.Count);
             for (int i = 0; i < 150; i++) { var j = s.JobsIn().First(x => x.Status == JobStatus.Parked && PatrolEngine.Profile(x).Eligible); PatrolEngine.Inspect(s, j.SlotId); Assert.IsTrue(PatrolEngine.Install(s, j.SlotId, "install-" + i)); j.Status = JobStatus.Parked; j.Wait = 0; }
             Assert.IsFalse(PatrolEngine.IsReplay(s, "buy-xs-1"), "only the most recent hundred ids are remembered");
-            s.Community.TotalBooted = Community.TotalBooted(s); // the loop above un-boots cars by hand
+            s.Community.TotalBooted = Community.TotalBooted(s); s.TicketDrops = new TicketDropState(); // the loop above un-boots cars by hand
             Assert.LessOrEqual(s.RecentOperations.Count, PatrolEngine.OperationMemory); Assert.IsNull(PatrolEngine.Validate(s));
         }
 
@@ -792,7 +792,7 @@ namespace Bootman.Tests
         {
             Assert.AreEqual(FrontLot.Slots.Count, Lots.In("front").Count);
             Assert.AreEqual(11, Lots.In("courtyard").Count, "ten bays and the fire-lane opening");
-            Assert.AreEqual(20, Lots.In("service").Count); Assert.AreEqual(8, Lots.In("market").Count);
+            Assert.AreEqual(20, Lots.In("service").Count(x => !x.Special)); Assert.AreEqual(8, Lots.In("market").Count);
             Assert.AreEqual(Lots.All.Count, Lots.All.Select(x => x.Id).Distinct().Count());
             CollectionAssert.AreEqual(new[] { "double", "reservedMissing", "accessValid" }, Lots.In("courtyard").Take(3).Select(x => x.Initial.CaseId).ToArray());
             CollectionAssert.AreEqual(new[] { "accessExpired", "delivery", "unknown" }, Lots.In("service").Take(3).Select(x => x.Initial.CaseId).ToArray());
@@ -865,7 +865,7 @@ namespace Bootman.Tests
         public void FrontLotOnlySavesGainTheOtherLotsOnLoad()
         {
             var r = new SystemRandom(5); var s = Started(); PlayUntilPaid(s, 4, r); int credits = s.Credits, next = s.NextSerial;
-            s.Jobs.RemoveAll(j => Lots.AreaOf(j.SlotId) != "front"); s.AreaVisits.Clear(); s.Schema = 2; // what a schema-2 file holds
+            s.Jobs.RemoveAll(j => Lots.AreaOf(j.SlotId) != "front"); s.AreaVisits.Clear(); s.Schema = 2; s.Secret = null; s.Maintenance = null; // what a schema-2 file holds
             Assert.IsNull(PatrolEngine.Validate(s)); Assert.AreEqual(Rules.SaveSchema, s.Schema);
             Assert.AreEqual(Lots.All.Count, s.Jobs.Count); Assert.AreEqual(credits, s.Credits); Assert.AreEqual(4, s.Paid);
             Assert.AreEqual(next + Lots.All.Count - FrontLot.Slots.Count, s.NextSerial, "new cars take fresh serials");
@@ -1025,6 +1025,148 @@ namespace Bootman.Tests
             Assert.IsEmpty(c.AlexPatrolStep(.5f)); Assert.AreEqual(2, saves, "a quiet frame is not saved");
             string mine = c.AlexWork.SlotId; Assert.IsNotEmpty(mine);
             Assert.IsEmpty(c.AlexPatrolStep(60, new[] { mine }), "a car presentation has blocked is left alone"); Assert.AreEqual("inspecting", c.AlexWork.Stage);
+        }
+
+        // ---------------------------------------------------------------- campfire secret and Brian's limo
+
+        static void Clock(GameState s, IRandom r, float seconds) { for (float t = 0; t < seconds; t += 1) { s.Remaining = Rules.ShiftSeconds; PatrolEngine.Tick(s, 1, r); } }
+        static void PlayScene(GameState s, PatrolCommands c, string kind)
+        {
+            Assert.IsTrue(s.Secret.Scene.Present && s.Secret.Scene.Kind == kind, "scene " + kind);
+            for (int i = 0; i < 200 && s.Secret.Scene.Present && !(s.Secret.Scene.Stage == "ask" && s.Secret.Scene.Elapsed >= Secret.Delay); i++)
+            { c.SecretStep(2.5f); Assert.IsNull(PatrolEngine.Validate(s), kind + " " + s.Secret.Scene.Stage); Assert.AreEqual(PatrolEngine.ExpectedCredits(s), s.Credits); }
+        }
+
+        [Test]
+        public void CampfireSecretLeadsToBriansLimoAndBothGifts()
+        {
+            var r = new SystemRandom(13); var s = WithRearLot(); var c = Commands(s, r);
+            Assert.IsFalse(c.SecretTap().Accepted, "the campsite is beyond the Rear lot"); c.VisitLot("service");
+            foreach (var camp in new[] { "pile", "fire", "dancing", "spent" })
+            {
+                Assert.IsTrue(c.SecretTap().Accepted); Assert.AreEqual(2, c.SecretTap().Taps); Assert.AreEqual(camp, c.SecretTap().Action);
+                if (camp != "spent") Assert.AreEqual(10, c.SecretTap().Cooldown, "ten seconds between rounds"); Assert.IsNull(PatrolEngine.Validate(s));
+                Clock(s, r, camp == "fire" ? 16 : 10); if (camp == "fire") Assert.AreEqual("seated", s.Secret.Camp);
+            }
+            PlayScene(s, c, "help"); Assert.AreEqual("ask", s.Secret.Scene.Stage); Assert.AreEqual("Could you spare 15 credits to help me and my dog?", c.SecretStepInfo.Line);
+            c.SecretStep(30); Assert.AreEqual("ask", s.Secret.Scene.Stage, "he waits for an answer");
+            int credits = s.Credits; Assert.IsTrue(c.SecretDonate(true)); Assert.IsFalse(c.SecretDonate(true)); Assert.AreEqual(credits - 150, s.Credits);
+            PlayScene(s, c, "help"); Assert.AreEqual("waiting", s.Secret.Helper); Assert.IsFalse(c.SecretTap().Accepted, "the camp is spent");
+
+            BootOne(s, r); Assert.AreEqual(0, s.Secret.OtherBoots); Assert.IsNull(c.SecretBegin());
+            c.VisitLot("courtyard"); BootOne(s, r); BootOne(s, r); Assert.AreEqual(2, s.Secret.OtherBoots);
+            c.VisitLot("service"); Assert.AreEqual("ready", s.Secret.Helper); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.AreEqual(JobStatus.Vacant, s.Job(Secret.LimoId).Status); Assert.IsFalse(PatrolEngine.Inspect(s, Secret.LimoId));
+
+            Assert.AreEqual("guide", c.SecretBegin().Kind); PlayScene(s, c, "guide");
+            Assert.AreEqual("parked", s.Secret.LimoPhase); var limo = s.Job(Secret.LimoId); Assert.AreEqual("limo", limo.Vehicle.Type); Assert.AreEqual(JobStatus.Parked, limo.Status);
+            foreach (var bay in Secret.LimoBays) { Assert.AreEqual(JobStatus.Vacant, s.Job(bay).Status); Assert.IsTrue(Secret.Reserved(s, bay)); }
+            c.VisitLot("front"); Assert.IsEmpty(c.VisitLot("service").Arrivals.Intersect(Secret.LimoBays), "nothing parks under the limo");
+            Assert.IsNull(c.SecretBegin(Secret.LimoId), "Brian only comes once it is booted and its call is due");
+
+            Assert.IsTrue(PatrolEngine.Inspect(s, Secret.LimoId)); Assert.IsTrue(PatrolEngine.Install(s, Secret.LimoId)); WaitForCall(s, Secret.LimoId, r);
+            Assert.IsFalse(PatrolEngine.CanCollect(s, Secret.LimoId), "not before Brian has had his say"); Assert.IsFalse(limo.Customer.CrashCase);
+            Assert.AreEqual("intro", c.SecretBegin(Secret.LimoId).Kind); credits = s.Credits; PlayScene(s, c, "intro");
+            Assert.AreEqual(credits + 1000, s.Credits); Assert.AreEqual("removeReady", s.Secret.LimoPhase);
+            int paid = s.Paid; Settle(s, Secret.LimoId, r); Assert.AreEqual(paid + 1, s.Paid); Assert.AreEqual("exitPending", s.Secret.LimoPhase); Assert.IsNull(PatrolEngine.Validate(s));
+
+            Assert.AreEqual("departure", c.SecretBegin().Kind); PlayScene(s, c, "departure"); Assert.AreEqual("away", s.Secret.LimoPhase); Assert.IsFalse(Secret.Reserved(s, "service-17"));
+            Clock(s, r, 179); Assert.IsNull(c.SecretBegin()); Clock(s, r, 1); Assert.AreEqual("returnPending", s.Secret.LimoPhase);
+            Assert.AreEqual("return", c.SecretBegin().Kind); credits = s.Credits; PlayScene(s, c, "return");
+            Assert.AreEqual(credits + 3000, s.Credits); Assert.AreEqual("done", s.Secret.LimoPhase); Assert.IsTrue(s.Secret.MudTrack); Assert.IsNull(c.SecretBegin());
+            Assert.IsNull(PatrolEngine.Validate(s));
+            s.Secret.SecondPaid = 0; s.Credits -= 3000; Assert.IsNotNull(PatrolEngine.Validate(s));
+            var fresh = Started(); fresh.Secret.FirstPaid = 1000; fresh.Credits += 1000; Assert.IsNotNull(PatrolEngine.Validate(fresh), "coins without the secret are rejected");
+        }
+
+        [Test]
+        public void SayingNoAtTheCampfireEndsTheSecret()
+        {
+            var r = new SystemRandom(14); var s = WithRearLot(); var c = Commands(s, r); c.VisitLot("service");
+            foreach (var round in new[] { 10, 16, 10, 10 }) { c.SecretTap(); c.SecretTap(); c.SecretTap(); Clock(s, r, round); }
+            PlayScene(s, c, "help"); int credits = s.Credits; Assert.IsTrue(c.SecretDonate(false)); PlayScene(s, c, "help");
+            Assert.AreEqual(credits, s.Credits); Assert.AreEqual("none", s.Secret.Helper); Assert.IsFalse(s.Secret.Scene.Present);
+            c.VisitLot("courtyard"); BootOne(s, r); BootOne(s, r); c.VisitLot("service"); Assert.IsNull(c.SecretBegin()); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        // ---------------------------------------------------------------- lucky break, scratch tickets, ticket drops, the cat
+
+        [Test]
+        public void LuckyBreakPaysItsSectorOnceAMinute()
+        {
+            var s = Veteran(10); int credits = s.Credits; long now = 5_000_000; var c = new PatrolCommands(() => s, new Scripted(.85), null, () => now, () => "2026-12-08");
+            Assert.AreEqual("not-started", LuckyBreak.Spin(PatrolEngine.Fresh(), now, new Scripted(.5)).Reason);
+            Assert.IsTrue(c.LuckyReady.Ready); var spin = c.LuckySpin(); Assert.IsTrue(spin.Ok); Assert.AreEqual(8, spin.Sector); Assert.AreEqual(50, spin.Credits); Assert.AreEqual(credits + 50, s.Credits);
+            now += 59_000; var early = c.LuckySpin(); Assert.AreEqual("cooldown", early.Reason); Assert.AreEqual(1000, early.RemainingMs); Assert.AreEqual(credits + 50, s.Credits);
+            now -= 30_000; Assert.AreEqual(1000, c.LuckyReady.RemainingMs, "turning the clock back does not help");
+            now += 31_000; Assert.IsTrue(c.LuckySpin().Ok); Assert.AreEqual(credits + 100, s.Credits); Assert.AreEqual(100, LuckyBreak.Total(s.Lucky));
+            Assert.IsNull(PatrolEngine.Validate(s));
+            s.Lucky.Counts[9]++; Assert.AreEqual("ledger", PatrolEngine.Validate(s), "a win that never reached the wallet"); s.Lucky.Counts[9]--;
+            s.Lucky.LastSpinAt = 1000; Assert.AreEqual("lucky", PatrolEngine.Validate(s), "two spins cannot fit in one second");
+        }
+
+        [Test]
+        public void ScratchTicketCostsTwoCreditsAndPaysWhenFortyPercentIsScratched()
+        {
+            var s = Veteran(10); int credits = s.Credits; long now = 9_000_000; int saves = 0;
+            var c = new PatrolCommands(() => s, new Scripted(.5, .86), () => saves++, () => now, () => "2026-12-08"); // .86 lands in the 5-credit band (85-95)
+            Assert.IsTrue(c.ScratchBuy().Ok); Assert.AreEqual(credits - 20, s.Credits); Assert.AreEqual(3, c.ScratchTicket.PrizeIndex); Assert.AreEqual(1, c.ScratchWaiting);
+            Assert.AreEqual("pending", c.ScratchBuy().Reason); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.AreEqual("cells", c.ScratchCells(new[] { 384 }).Reason); saves = 0;
+            var part = c.ScratchCells(Enumerable.Range(0, 100)); Assert.IsTrue(part.Changed); Assert.IsFalse(part.NewlyRevealed); Assert.AreEqual(0, saves, "strokes are not saved one by one"); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.IsFalse(c.ScratchCells(Enumerable.Range(50, 50)).Changed);
+            var done = c.ScratchCells(Enumerable.Range(100, ScratchTickets.RevealCells - 100)); Assert.IsTrue(done.NewlyRevealed); Assert.AreEqual(50, done.Credits); Assert.AreEqual(1, saves);
+            Assert.AreEqual(credits - 20 + 50, s.Credits); Assert.AreEqual("revealed", c.ScratchCells(new[] { 1 }).Reason); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.AreEqual("cooldown", c.ScratchBuy().Reason); now += 60_000; Assert.IsTrue(c.ScratchBuy().Ok); Assert.AreEqual(2, c.ScratchTicket.Number);
+            Assert.IsTrue(c.ScratchRevealAll().NewlyRevealed); Assert.IsNull(PatrolEngine.Validate(s));
+            s.Scratch.Counts[5]++; s.Credits += 250; Assert.IsNotNull(PatrolEngine.Validate(s), "a prize without a ticket");
+        }
+
+        [Test]
+        public void EveryFifthToTenthBootedCarDropsAFreeTicketToPickUp()
+        {
+            var r = new SystemRandom(17); var s = Started(); var c = Commands(s, r); var gaps = new List<int>(); int last = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                var id = BootOne(s, r); WaitForCall(s, id, r); Settle(s, id, r);
+                if (s.TicketDrops.Earned > gaps.Count) { gaps.Add(s.TicketDrops.Booted - last); last = s.TicketDrops.Booted; Assert.AreEqual(id, s.TicketDrops.Ground.Last().SlotId); }
+                Assert.IsNull(PatrolEngine.Validate(s));
+            }
+            Assert.AreEqual(5, gaps[0], "the first ticket falls at the fifth booted car"); Assert.GreaterOrEqual(gaps.Count, 4);
+            foreach (var gap in gaps) Assert.That(gap, Is.InRange(5, 10));
+            int credits = s.Credits, onGround = c.TicketsOnGround.Count; Assert.AreEqual(gaps.Count, onGround);
+            Assert.AreEqual("missing", c.TicketPickup(999).Reason);
+            var first = c.TicketPickup(c.TicketsOnGround[0].Id); Assert.IsTrue(first.Ok); Assert.AreEqual(1, first.Number); Assert.AreEqual(credits, s.Credits, "found tickets are free");
+            Assert.IsTrue(c.TicketPickup(c.TicketsOnGround[0].Id).Ok); Assert.AreEqual(2, c.ScratchWaiting); Assert.AreEqual(onGround - 2, c.TicketsOnGround.Count); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.AreEqual("pending", c.ScratchOpenNext().Reason); Assert.AreEqual("pending", c.ScratchBuy().Reason);
+            Assert.IsTrue(c.ScratchRevealAll().Ok); Assert.IsTrue(c.ScratchOpenNext().Ok); Assert.AreEqual(2, c.ScratchTicket.Number); Assert.IsTrue(c.ScratchRevealAll().Ok);
+            Assert.AreEqual("empty", c.ScratchOpenNext().Reason); Assert.AreEqual(PatrolEngine.ExpectedCredits(s), s.Credits); Assert.IsNull(PatrolEngine.Validate(s));
+            s.Scratch.Found++; Assert.IsNotNull(PatrolEngine.Validate(s), "a found ticket that never lay on the ground");
+        }
+
+        [Test]
+        public void CatReactionsFollowTheWebTimings()
+        {
+            Assert.AreEqual("friendly", Cat.Choose(new Scripted(0))); Assert.AreEqual("feisty", Cat.Choose(new Scripted(.5))); Assert.AreEqual("shy", Cat.Choose(new Scripted(.99)));
+            Assert.AreEqual(7f, Cat.Duration("friendly"), 1e-4); Assert.AreEqual(2 + .7f + 10 + 1.1f + 2 + 1.1f + 3, Cat.Duration("feisty"), 1e-4); Assert.AreEqual(2 + .45f + 3 + .45f + 3, Cat.Duration("shy"), 1e-4);
+            var chase = Cat.Frame(7.7f, "feisty"); Assert.AreEqual("chase", chase.Stage); Assert.AreEqual(.5f, chase.Progress, 1e-4); Assert.IsFalse(chase.Complete);
+            Assert.IsTrue(Cat.Frame(99, "shy").Complete); Assert.AreEqual("hide", Cat.Frame(3, "shy").Stage);
+            Assert.AreEqual(5f + 3 + 4, Cat.Duration("friendly", new CatTiming { Approach = 5, RunAway = 4 }), 1e-4);
+        }
+
+        [Test]
+        public void ArtPlanCoordinatesAreHeldForEveryOtherLotBay()
+        {
+            CollectionAssert.AreEqual(new[] { -3.5f, -5f, 90f }, Lots.Plan("courtyard", 1)); CollectionAssert.AreEqual(new[] { -2.75f, -9.5f, 90f }, Lots.Plan("service", 20));
+            CollectionAssert.AreEqual(new[] { -10.8f, 2f, 180f }, Lots.Plan("market", 8)); Assert.IsTrue(Lots.PlanFireLane("market-08")); Assert.IsTrue(Lots.PlanFireLane("service-10"));
+            foreach (var area in Areas.Core.Where(a => a.Id != "front"))
+            {
+                var plan = Enumerable.Range(1, area.Capacity).Select(b => Lots.Plan(area.Id, b)).ToList();
+                Assert.AreEqual(area.Capacity, plan.Select(p => (p[0], p[1])).Distinct().Count(), area.Id + " plan positions are distinct");
+                var bays = Lots.In(area.Id).Where(x => !x.Special && x.Bay > 0).ToList();
+                Assert.AreEqual(bays.Count, bays.Select(b => (b.X, b.Z)).Distinct().Count(), area.Id + " positions in use are distinct");
+                if (Lots.UseArtPlan) foreach (var b in bays) { Assert.AreEqual(Lots.Plan(area.Id, b.Bay)[0], b.X); Assert.AreEqual(Lots.Plan(area.Id, b.Bay)[1], b.Z); Assert.AreEqual(Lots.Plan(area.Id, b.Bay)[2], b.HeadingDeg); }
+            }
         }
     }
 }

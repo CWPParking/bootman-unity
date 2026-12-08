@@ -98,7 +98,7 @@ namespace Bootman.Domain
         public static RivalEvent AssignTarget(GameState s)
         {
             var e = Current(s); if (e == null || !string.IsNullOrEmpty(e.TargetSlot)) return e;
-            var job = s.JobsIn(e.Area).Where(j => j.Worker != Alex.Id && j.Status == JobStatus.Booted && j.Wait <= 0 && j.Customer.Present && !j.Customer.CrashCase)
+            var job = s.JobsIn(e.Area).Where(j => j.SlotId != Secret.LimoId && j.Worker != Alex.Id && j.Status == JobStatus.Booted && j.Wait <= 0 && j.Customer.Present && !j.Customer.CrashCase)
                 .OrderBy(j => j.Customer.Upset ? 1 : 0).FirstOrDefault();
             if (job != null) { e.TargetSlot = job.SlotId; e.Serial = job.Vehicle.Serial; e.Stage = Stages[0].Id; e.Elapsed = 0; s.Revision++; }
             return e;

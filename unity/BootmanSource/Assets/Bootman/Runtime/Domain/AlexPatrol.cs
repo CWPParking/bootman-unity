@@ -141,7 +141,7 @@ namespace Bootman.Domain
         }
 
         static bool Protected(GameState s, string id, HashSet<string> blocked) =>
-            blocked.Contains(id) || s.Arrival.Active && s.Arrival.SlotId == id || Rival.Targets(s, id) ||
+            Secret.Special(s, id) || blocked.Contains(id) || s.Arrival.Active && s.Arrival.SlotId == id || Rival.Targets(s, id) ||
             s.Community.Helpers.Any(h => h.Phase == "guiding" && h.Targets.Any(t => t.SlotId == id));
 
         /// <summary>His lot has no violation left: a space he waited out fills, or a legal car is replaced, by a violator (refreshAlexPatrol).</summary>

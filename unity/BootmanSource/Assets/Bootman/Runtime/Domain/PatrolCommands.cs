@@ -217,6 +217,39 @@ namespace Bootman.Domain
         public bool GuideUpdate(int id, string stage, float elapsed) => Done(Community.UpdateGuide(S, id, stage, elapsed));
         public bool GuideFinish(int id) => Done(Community.FinishGuide(S, id));
 
+        // ------------------------------------------------------------------ campfire secret and Brian's limo
+
+        public SecretState SecretView => S.Secret;
+        /// <summary>The player tapped the campsite (Rear lot only).</summary>
+        public SecretTap SecretTap() { var t = Secret.Tap(S); Done(t.Accepted); return t; }
+        /// <summary>Starts or resumes the secret scene due in the Rear lot; pass the selected car so Brian can walk up to his booted limo.</summary>
+        public SecretScene SecretBegin(string selectedId = null) { long rev = S.Revision; var e = Secret.Begin(S, selectedId); Done(S.Revision != rev); return e; }
+        /// <summary>Drives the scene by scaled game time (10 s a step). Saves when the step changes or coins are paid.</summary>
+        public SecretScene SecretStep(float deltaSeconds)
+        { var s = S; string before = s.Secret.Scene.Stage; int credits = s.Credits; bool was = s.Secret.Scene.Present; var e = Secret.Advance(s, deltaSeconds); Done(was && (e == null || e.Stage != before || s.Credits != credits)); return e; }
+        public SecretStep SecretStepInfo { get { var e = S.Secret.Scene; return e.Present ? Array.Find(Secret.Scenes[e.Kind], p => p.Id == e.Stage) : null; } }
+        public bool SecretCanChoose => Secret.CanChoose(S) ;
+        public bool SecretDonate(bool yes, string operationId = null) => Done(Secret.ChooseDonation(S, yes, Op("secret-donate", operationId)));
+
+        // ------------------------------------------------------------------ lucky break, scratch tickets, the cat
+
+        public LuckyAvailability LuckyReady => LuckyBreak.Available(S, _nowMs());
+        /// <summary>Spins the free wheel (one spin a minute). Sector is the index into LuckyBreak.Sectors to land on.</summary>
+        public LuckyResult LuckySpin(string operationId = null) { var r = LuckyBreak.Spin(S, _nowMs(), _rng, Op("lucky", operationId)); Done(r.Ok || r.Reason == "cooldown"); return r; }
+        public ScratchAvailability ScratchReady => ScratchTickets.Available(S, _nowMs());
+        public ScratchTicket ScratchTicket => S.Scratch.Active;
+        public int ScratchWaiting => ScratchTickets.Waiting(S);
+        public ScratchResult ScratchBuy(string operationId = null) { var r = ScratchTickets.Buy(S, _nowMs(), _rng, Op("scratch-buy", operationId)); Done(r.Ok || r.Reason == "cooldown"); return r; }
+        /// <summary>Foil cells scratched this frame (index = row * 32 + column). Saves when the ticket is revealed, not per stroke.</summary>
+        public ScratchResult ScratchCells(IEnumerable<int> cells) { var r = ScratchTickets.Scratch(S, cells); if (r.NewlyRevealed) Done(true); else if (r.Changed) Changed?.Invoke(); return r; }
+        public ScratchResult ScratchRevealAll() { var r = ScratchTickets.Reveal(S); Done(r.Ok); return r; }
+        public ScratchResult ScratchOpenNext() { var r = ScratchTickets.OpenNext(S); Done(r.Ok); return r; }
+        /// <summary>Tickets lying on the ground in the current lot, and picking one up.</summary>
+        public List<TicketDrop> TicketsOnGround => TicketDrops.In(S);
+        public ScratchResult TicketPickup(int dropId, string operationId = null) { var r = ScratchTickets.Pickup(S, dropId, _rng, Op("ticket-pickup", operationId)); Done(r.Ok); return r; }
+        /// <summary>The cat's reaction to being tapped: "friendly", "feisty" or "shy". Timings are in Cat.Stages.</summary>
+        public string CatReaction() => Cat.Choose(_rng);
+
         // ------------------------------------------------------------------ planter cleanup
 
         /// <summary>Call when the detouring (every tenth) driver kicks a planter. True when a cleanup was scheduled.</summary>
