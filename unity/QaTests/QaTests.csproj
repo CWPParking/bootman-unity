@@ -14,6 +14,7 @@
     <Compile Include="../BootmanSource/Assets/Bootman/Runtime/Contracts/**/*.cs" />
     <Compile Include="Patrol/**/*.cs" />
     <Compile Include="Pong/**/*.cs" Condition="Exists('$(DomainDir)/Pong.cs')" />
+    <Compile Include="Core/**/*.cs" Condition="Exists('$(DomainDir)/Shop.cs')" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
