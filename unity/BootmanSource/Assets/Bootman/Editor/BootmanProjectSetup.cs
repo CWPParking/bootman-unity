@@ -19,6 +19,7 @@ namespace Bootman.EditorTools
         const string Root = "Assets/Bootman";
         const string ScenePath = Root + "/Scenes/FrontLot.unity";
         const string PongScenePath = Root + "/Scenes/RedDoorBeerPong.unity";
+        const string DerbyScenePath = Root + "/Scenes/HomeRunDerby.unity";
         const string ThemePath = Root + "/Resources/BootmanRuntimeTheme.tss";
         const string PanelPath = Root + "/Resources/BootmanPanelSettings.asset";
 
@@ -27,7 +28,7 @@ namespace Bootman.EditorTools
             EditorApplication.delayCall += () =>
             {
                 if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-                if (!File.Exists(ScenePath) || !File.Exists(PongScenePath) || AssetDatabase.LoadAssetAtPath<PanelSettings>(PanelPath) == null) Setup(false);
+                if (!File.Exists(ScenePath) || !File.Exists(PongScenePath) || !File.Exists(DerbyScenePath) || AssetDatabase.LoadAssetAtPath<PanelSettings>(PanelPath) == null) Setup(false);
             };
         }
 
@@ -100,10 +101,21 @@ namespace Bootman.EditorTools
                 Debug.Log("[Bootman] Created " + PongScenePath);
             }
 
+            if (!File.Exists(DerbyScenePath))
+            {
+                var previous = EditorSceneManager.GetActiveScene().path;
+                var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                new GameObject("HomeRunDerby").AddComponent<DerbyBoot>();
+                EditorSceneManager.SaveScene(scene, DerbyScenePath);
+                if (!string.IsNullOrEmpty(previous)) EditorSceneManager.OpenScene(previous);
+                Debug.Log("[Bootman] Created " + DerbyScenePath);
+            }
+
             // Only Bootman scenes ship (drops the URP template's SampleScene).
-            var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath && s.path != PongScenePath && s.path.StartsWith(Root)).ToList();
+            var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath && s.path != PongScenePath && s.path != DerbyScenePath && s.path.StartsWith(Root)).ToList();
             scenes.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
             scenes.Insert(1, new EditorBuildSettingsScene(PongScenePath, true));
+            scenes.Insert(2, new EditorBuildSettingsScene(DerbyScenePath, true));
             EditorBuildSettings.scenes = scenes.ToArray();
             if (openScene && EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) EditorSceneManager.OpenScene(ScenePath);
         }
