@@ -38,7 +38,7 @@ namespace Bootman.Domain
         public double TableRestitution = .78, TableFriction = .10, RollFriction = 1.6, RestSpeed = .35;
         public double CupRestitution = .42, CupFriction = .12, RailRestitution = .5;
         public double ScoreDepth = .4;              // ball centre must sink this fraction of the cup height below the rim
-        public double SettleAfterContact = 1.5, MaxFlightSeconds = 5;
+        public double SettleAfterContact = 1.2, MaxFlightSeconds = 5;
         // round
         public int Shots = 10; public double Seconds = 90;
         public double ThrowSeconds = .24, CelebrationSeconds = 1.05, MissSeconds = .45;
