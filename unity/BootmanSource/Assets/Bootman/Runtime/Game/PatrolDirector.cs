@@ -79,6 +79,7 @@ namespace Bootman.Game
         public void TestInstall(string id) { _selected = id; DoInstall(id); }
         public void TestGreet(string id) => DoGreet(id, null);
         public void TestCollect(string id) { _selected = id; DoCollect(id); }
+        public void TestCrash(string id) { _selected = id; DoCrash(id); }
         public void TestUseStore(ISaveStore store) => _store = store;
         public BeerPongDirector TestOpenBeerPong() { OpenBeerPong(); return _pong; }
         public BeerPongDirector BeerPong => _pong;
@@ -176,7 +177,17 @@ namespace Bootman.Game
                 if (!_hud.OverlayVisible)
                 {
                     var ready = PatrolEngine.Tick(_s, Time.deltaTime, _rng); // Unity caps deltaTime, so no background farming
-                    foreach (var id in ready) _hud.Toast($"Removal call: {VehicleLooks.Describe(_s.Job(id).Vehicle)} driver is back.", Hud.Cream);
+                    foreach (var id in ready)
+                    {
+                        _hud.Toast($"Removal call: {VehicleLooks.Describe(_s.Job(id).Vehicle)} driver is back.", Hud.Cream);
+                        if (EquipmentRules.TryCalmCustomer(_s, id, _rng)) _hud.Toast("The customer-service handbook worked: the driver calmed down.", Hud.Green, 3f);
+                    }
+                    _upgradeTimer += Time.deltaTime;
+                    if (_upgradeTimer >= 1f)
+                    {
+                        _upgradeTimer = 0;
+                        foreach (var done in EquipmentRules.FinishUpgrades(_s, NowMs)) _hud.Toast($"{EquipmentRules.Item(done.Id).Name} upgraded to tier {done.Tier}.", Hud.Gold, 3f);
+                    }
                     if (_s.Remaining <= 0 && !_busy) ShowShiftEnd();
                 }
                 _saveTimer += Time.deltaTime;
@@ -189,6 +200,9 @@ namespace Bootman.Game
             if (_mode == Mode.Playing) { UpdateHud(); UpdateChips(); }
         }
         PatrolCamera _patrolCam;
+        float _upgradeTimer;
+        /// <summary>Real wall-clock time for upgrade and energy-drink timers (never the pausable game clock).</summary>
+        static long NowMs => System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         // Work camera (as in the web game's work-camera.js): the patrol camera follows Bootman, and while he installs or
         // removes boots it swings in to the driver's side of that car so both clamps are readable (see PatrolCamera).
@@ -443,6 +457,15 @@ namespace Bootman.Game
                 m.Note = "Both driver-side boots are on. The driver will call when they come back.";
                 m.Art = "Art/sedan-two-clamps"; m.ArtHeight = 100;
             }
+            else if (job.Customer.CrashCase && job.Customer.CrashStage != CrashStage.Ready && !job.Customer.NeedsGreeting)
+            {
+                bool crashed = job.Customer.CrashStage == CrashStage.Crashed;
+                m.Key = $"{job.SlotId}:{job.Vehicle.Serial}:crash:{crashed}:{_busy}";
+                m.Subtitle = $"{where} · crash";
+                m.Headline = crashed ? "The car hit the wall" : "The driver is trying to leave booted!"; m.HeadlineTone = Tone.Bad;
+                m.Note = busyNote ?? "Both boots are damaged. Assess the damage before collecting the 15-credit repair and removal fee.";
+                m.Buttons.Add(new SheetButton { Label = "ASSESS THE DAMAGE", Enabled = !_busy, Style = ButtonStyle.Danger, OnClick = () => DoCrash(job.SlotId) });
+            }
             else if (job.Customer.NeedsGreeting)
             {
                 var c = job.Customer; bool late = c.LateQuipIndex >= 0 && !c.LateRemarkDone;
@@ -462,6 +485,7 @@ namespace Bootman.Game
                 m.Subtitle = "Driver ready to pay";
                 m.Quote = quip?.Line; m.QuoteBy = quip != null ? "Driver" : null;
                 m.Note = quip?.Reply != null ? "Bootman: “" + quip.Reply + "”" : busyNote;
+                if (c.CrashCase) m.Note = busyNote ?? "The driver owes 15 credits for boot repair and removal.";
                 m.Buttons.Add(new SheetButton { Label = $"COLLECT {Rules.FormatCredits(fee)} & REMOVE BOTH", Enabled = can, Style = ButtonStyle.Primary, OnClick = () => DoCollect(job.SlotId) });
             }
             return m;
@@ -475,7 +499,7 @@ namespace Bootman.Game
                 if (job.Status == JobStatus.Vacant || !_cars.TryGetValue(job.Vehicle.Serial, out var view) || !view) continue;
                 if (_animating.Contains(job.Vehicle.Serial) && _busyId != job.SlotId) continue;
                 string text = null; Color c = Hud.Cream;
-                if (job.Status == JobStatus.Booted) { if (job.Wait > 0) { text = $"Booted · {Mathf.CeilToInt(job.Wait)}s"; c = Hud.Gold; } else { text = job.Customer.NeedsGreeting ? "Driver upset" : "Driver ready"; c = Hud.Cream; } }
+                if (job.Status == JobStatus.Booted) { if (job.Wait > 0) { text = $"Booted · {Mathf.CeilToInt(job.Wait)}s"; c = Hud.Gold; } else { text = job.Customer.NeedsGreeting ? "Driver upset" : job.Customer.CrashCase && job.Customer.CrashStage != CrashStage.Ready ? "Crash!" : "Driver ready"; c = Hud.Cream; } }
                 else if (job.Inspected) { var p = PatrolEngine.Profile(job); text = p.Eligible ? "Violation" : "Leave it"; c = p.Eligible ? Mats.Hex("#ff8a7f") : Mats.Hex("#7fe09a"); }
                 if (text == null) continue;
                 var sp = _cam.WorldToScreenPoint(view.transform.position + Vector3.up * (view.Dims.Height + .9f));
@@ -512,22 +536,59 @@ namespace Bootman.Game
         {
             if (_busy) return;
             var job = _s.Job(id); var vehicle = job.Vehicle.Clone();
+            var speed = ShopRules.Speed(_s, SpeedKind.Installation); // read before the commit uses up an energy-boost job
             if (!PatrolEngine.Install(_s, id, "install-" + vehicle.Serial)) return;
             Save(); // committed: two boots have left stock
-            StartCoroutine(InstallRoutine(id, vehicle));
+            StartCoroutine(InstallRoutine(id, vehicle, speed));
         }
 
         void DoCollect(string id)
         {
             if (_busy) return;
             var job = _s.Job(id); var vehicle = job.Vehicle.Clone();
+            var speed = ShopRules.Speed(_s, SpeedKind.Collection);
+            int levelBefore = _s.Level;
             if (!PatrolEngine.Collect(_s, id, _rng, "collect-" + vehicle.Serial)) return;
             Save(); // committed: one payment, both boots returned to stock
             var lc = _s.LastCollection;
             _hud.Toast($"CHA-CHING!  +{Rules.FormatCredits(lc.Fee)} credits", Hud.Gold, 2.6f);
             if (lc.Tip > 0) _hud.Toast($"Tip! +{Rules.FormatCredits(lc.Tip)} credits", Hud.Green, 3f);
-            if (_s.Level > Rules.LevelForCollections(_s.Paid - 1)) _hud.Toast($"Level {_s.Level} reached!", Hud.Gold, 3.5f);
-            StartCoroutine(RemovalRoutine(id, vehicle));
+            if (lc.JokeIndex >= 0) _hud.Toast("Bootman: “" + Jokes.Lines[lc.JokeIndex] + "”", Hud.Cream, 3.5f);
+            if (lc.UpgradeTip > 0) _hud.Toast($"Bonus tip! +{Rules.FormatCredits(lc.UpgradeTip)} credits", Hud.Green, 3f);
+            if (_s.Level > levelBefore) _hud.Toast($"Level {_s.Level} reached!", Hud.Gold, 3.5f);
+            StartCoroutine(RemovalRoutine(id, vehicle, speed));
+        }
+
+        /// <summary>Crash event (every 20th customer). The rule stages are committed and saved as they happen, so closing
+        /// the app mid-scene resumes from the committed stage. First-pass presentation: Bootman walks over and the
+        /// incident is narrated from the source timeline; the car driving into the wall and the jack are not animated yet.</summary>
+        void DoCrash(string id)
+        {
+            if (_busy) return;
+            var job = _s.Job(id); if (job == null || !job.Customer.CrashCase) return;
+            bool already = job.Customer.CrashStage == CrashStage.Crashed;
+            if (!already) { if (!PatrolEngine.RecordCrash(_s, id)) return; Save(); }
+            StartCoroutine(CrashRoutine(id, job.Vehicle.Clone(), already));
+        }
+
+        IEnumerator CrashRoutine(string id, Vehicle vehicle, bool alreadyCrashed)
+        {
+            _busy = true; _busyId = id; CancelStow();
+            var slot = FrontLot.Get(id);
+            var stand = LotPaths.KneelPoint(slot, vehicle.Type, true);
+            var path = LotPaths.Walk(BootmanPos, stand); float approach = CrashTimelines.ApproachSeconds(LotPaths.Length(path));
+            var toCar = LotPaths.Left(slot.HeadingDeg) * -1f; string stage = null;
+            for (float t = 0; ; t += Time.deltaTime)
+            {
+                var f = CrashTimelines.Incident(t, alreadyCrashed, approach);
+                if (f.Stage != stage) { stage = f.Stage; _hud.Toast(f.Message, f.Stage == "impact" ? Hud.Gold : Hud.Cream, 2.6f); }
+                if (f.Stage == "approach") { var p = LotPaths.Sample(path, f.Progress, out var d); MoveBootman(p, d, WalkMps, 0, 0, 0, 0); }
+                else if (f.Stage == "shock" || f.Stage == "ready") MoveBootman(stand, toCar, 0, 0, 0, 0, 0);
+                if (f.Complete) break;
+                yield return null;
+            }
+            if (PatrolEngine.AcknowledgeCrash(_s, id)) Save();
+            _busy = false; _busyId = null;
         }
 
         // ---------------------------------------------------------------- animation routines
@@ -555,7 +616,7 @@ namespace Bootman.Game
         }
         void DropHandClamps() { foreach (var c in _handClamps) if (c) Destroy(c); _handClamps.Clear(); }
 
-        IEnumerator InstallRoutine(string id, Vehicle vehicle)
+        IEnumerator InstallRoutine(string id, Vehicle vehicle, SpeedProfile speed)
         {
             _busy = true; _busyId = id; CancelStow(); _awaitingPickup = 2;
             var slot = FrontLot.Get(id); var view = EnsureCar(vehicle, id); _animating.Add(vehicle.Serial);
@@ -564,6 +625,7 @@ namespace Bootman.Game
             var pVan = LotPaths.Walk(BootmanPos, van); var pCar = LotPaths.Walk(van, front); var pRear = LotPaths.Walk(front, rear);
             // Source timing structure (installation.js) with walking legs at a steady 3.3 m/s for this larger lot.
             var timing = new WorkTiming { WalkVan = Mathf.Max(.6f, LotPaths.Length(pVan) / WalkMps), WalkCar = Mathf.Max(1.1f, LotPaths.Length(pCar) / WalkMps), RearWalk = Mathf.Max(1.05f, LotPaths.Length(pRear) / WalkMps), WalkSpeed = 1, WorkSpeed = 1 };
+            timing = ShopRules.Apply(timing, speed); // shoes, toolkit, gloves and the energy boost shorten the job
             float total = Timelines.InstallationDuration(timing);
             var toCar = LotPaths.Left(slot.HeadingDeg) * -1f;
             for (float t = 0; ; t += Time.deltaTime)
@@ -590,7 +652,7 @@ namespace Bootman.Game
             _hud.Toast("Both driver-side boots installed.", Hud.Cream);
         }
 
-        IEnumerator RemovalRoutine(string id, Vehicle vehicle)
+        IEnumerator RemovalRoutine(string id, Vehicle vehicle, SpeedProfile speed)
         {
             _busy = true; _busyId = id; CancelStow(); _notYetStowed = 2;
             var slot = FrontLot.Get(id); var view = EnsureCar(vehicle, id); _animating.Add(vehicle.Serial);
@@ -598,12 +660,13 @@ namespace Bootman.Game
             var front = LotPaths.KneelPoint(slot, vehicle.Type, true); var rear = LotPaths.KneelPoint(slot, vehicle.Type, false);
             var toCar = LotPaths.Left(slot.HeadingDeg) * -1f;
             // Presentation-only approach walk (the removal timeline itself starts at the front tyre).
-            var approach = LotPaths.Walk(BootmanPos, front); float aDur = Mathf.Max(.3f, LotPaths.Length(approach) / WalkMps);
+            var approach = LotPaths.Walk(BootmanPos, front); float aDur = Mathf.Max(.3f, LotPaths.Length(approach) / (WalkMps * (float)speed.WalkSpeed));
             for (float t = 0; t < aDur; t += Time.deltaTime)
             {
                 var p = LotPaths.Sample(approach, t / aDur, out var d); MoveBootman(p, d, WalkMps, 0, 0, 0, 0); yield return null;
             }
             var timing = WorkTiming.Default; timing.RearWalk = Mathf.Max(1.2f, (rear - front).Length / WalkMps);
+            timing = ShopRules.Apply(timing, speed);
             for (float t = 0; ; t += Time.deltaTime)
             {
                 var f = Timelines.Removal(t, timing);

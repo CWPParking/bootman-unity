@@ -100,7 +100,8 @@ namespace Bootman.EditorTools
                 Debug.Log("[Bootman] Created " + PongScenePath);
             }
 
-            var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath && s.path != PongScenePath).ToList();
+            // Only Bootman scenes ship (drops the URP template's SampleScene).
+            var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath && s.path != PongScenePath && s.path.StartsWith(Root)).ToList();
             scenes.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
             scenes.Insert(1, new EditorBuildSettingsScene(PongScenePath, true));
             EditorBuildSettings.scenes = scenes.ToArray();
