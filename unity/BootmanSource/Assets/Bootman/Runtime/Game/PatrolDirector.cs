@@ -60,7 +60,7 @@ namespace Bootman.Game
             _selectRing.SetActive(false);
             SetupCamera();
             _hud = Hud.Create(transform);
-            _menus = new GameMenus(_hud.Root, new MenuContext { State = () => _s, NowMs = () => NowMs, Changed = () => { if (_mode == Mode.Playing) Save(); }, Toast = (t, c) => _hud.Toast(t, c, 3f) });
+            _menus = new GameMenus(_hud.Root, new MenuContext { State = () => _s, Commands = Commands, NowMs = () => NowMs, Toast = (t, c) => _hud.Toast(t, c, 3f) });
             _menus.SetVisible(false);
             _hud.WorldTapped += OnWorldTapped;
             _hud.WorldDragged += d => { if (_mode == Mode.Playing && !Blocked) _patrolCam?.Pan(d); };
