@@ -741,7 +741,7 @@ namespace Bootman.Tests
             Assert.AreEqual(start - 150 - 250, s.Credits); Assert.AreEqual(1, s.Shop.Energy.Purchases.Count);
             for (int i = 0; i < 150; i++) { var j = s.JobsIn().First(x => x.Status == JobStatus.Parked && PatrolEngine.Profile(x).Eligible); PatrolEngine.Inspect(s, j.SlotId); Assert.IsTrue(PatrolEngine.Install(s, j.SlotId, "install-" + i)); j.Status = JobStatus.Parked; j.Wait = 0; }
             Assert.IsFalse(PatrolEngine.IsReplay(s, "buy-xs-1"), "only the most recent hundred ids are remembered");
-            s.Community.TotalBooted = Community.TotalBooted(s); // the loop above un-boots cars by hand
+            s.Community.TotalBooted = Community.TotalBooted(s); s.TicketDrops = new TicketDropState(); // the loop above un-boots cars by hand
             Assert.LessOrEqual(s.RecentOperations.Count, PatrolEngine.OperationMemory); Assert.IsNull(PatrolEngine.Validate(s));
         }
 
@@ -1087,6 +1087,82 @@ namespace Bootman.Tests
             PlayScene(s, c, "help"); int credits = s.Credits; Assert.IsTrue(c.SecretDonate(false)); PlayScene(s, c, "help");
             Assert.AreEqual(credits, s.Credits); Assert.AreEqual("none", s.Secret.Helper); Assert.IsFalse(s.Secret.Scene.Present);
             c.VisitLot("courtyard"); BootOne(s, r); BootOne(s, r); c.VisitLot("service"); Assert.IsNull(c.SecretBegin()); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        // ---------------------------------------------------------------- lucky break, scratch tickets, ticket drops, the cat
+
+        [Test]
+        public void LuckyBreakPaysItsSectorOnceAMinute()
+        {
+            var s = Veteran(10); int credits = s.Credits; long now = 5_000_000; var c = new PatrolCommands(() => s, new Scripted(.85), null, () => now, () => "2026-12-08");
+            Assert.AreEqual("not-started", LuckyBreak.Spin(PatrolEngine.Fresh(), now, new Scripted(.5)).Reason);
+            Assert.IsTrue(c.LuckyReady.Ready); var spin = c.LuckySpin(); Assert.IsTrue(spin.Ok); Assert.AreEqual(8, spin.Sector); Assert.AreEqual(50, spin.Credits); Assert.AreEqual(credits + 50, s.Credits);
+            now += 59_000; var early = c.LuckySpin(); Assert.AreEqual("cooldown", early.Reason); Assert.AreEqual(1000, early.RemainingMs); Assert.AreEqual(credits + 50, s.Credits);
+            now -= 30_000; Assert.AreEqual(1000, c.LuckyReady.RemainingMs, "turning the clock back does not help");
+            now += 31_000; Assert.IsTrue(c.LuckySpin().Ok); Assert.AreEqual(credits + 100, s.Credits); Assert.AreEqual(100, LuckyBreak.Total(s.Lucky));
+            Assert.IsNull(PatrolEngine.Validate(s));
+            s.Lucky.Counts[9]++; Assert.AreEqual("ledger", PatrolEngine.Validate(s), "a win that never reached the wallet"); s.Lucky.Counts[9]--;
+            s.Lucky.LastSpinAt = 1000; Assert.AreEqual("lucky", PatrolEngine.Validate(s), "two spins cannot fit in one second");
+        }
+
+        [Test]
+        public void ScratchTicketCostsTwoCreditsAndPaysWhenFortyPercentIsScratched()
+        {
+            var s = Veteran(10); int credits = s.Credits; long now = 9_000_000; int saves = 0;
+            var c = new PatrolCommands(() => s, new Scripted(.5, .86), () => saves++, () => now, () => "2026-12-08"); // .86 lands in the 5-credit band (85-95)
+            Assert.IsTrue(c.ScratchBuy().Ok); Assert.AreEqual(credits - 20, s.Credits); Assert.AreEqual(3, c.ScratchTicket.PrizeIndex); Assert.AreEqual(1, c.ScratchWaiting);
+            Assert.AreEqual("pending", c.ScratchBuy().Reason); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.AreEqual("cells", c.ScratchCells(new[] { 384 }).Reason); saves = 0;
+            var part = c.ScratchCells(Enumerable.Range(0, 100)); Assert.IsTrue(part.Changed); Assert.IsFalse(part.NewlyRevealed); Assert.AreEqual(0, saves, "strokes are not saved one by one"); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.IsFalse(c.ScratchCells(Enumerable.Range(50, 50)).Changed);
+            var done = c.ScratchCells(Enumerable.Range(100, ScratchTickets.RevealCells - 100)); Assert.IsTrue(done.NewlyRevealed); Assert.AreEqual(50, done.Credits); Assert.AreEqual(1, saves);
+            Assert.AreEqual(credits - 20 + 50, s.Credits); Assert.AreEqual("revealed", c.ScratchCells(new[] { 1 }).Reason); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.AreEqual("cooldown", c.ScratchBuy().Reason); now += 60_000; Assert.IsTrue(c.ScratchBuy().Ok); Assert.AreEqual(2, c.ScratchTicket.Number);
+            Assert.IsTrue(c.ScratchRevealAll().NewlyRevealed); Assert.IsNull(PatrolEngine.Validate(s));
+            s.Scratch.Counts[5]++; s.Credits += 250; Assert.IsNotNull(PatrolEngine.Validate(s), "a prize without a ticket");
+        }
+
+        [Test]
+        public void EveryFifthToTenthBootedCarDropsAFreeTicketToPickUp()
+        {
+            var r = new SystemRandom(17); var s = Started(); var c = Commands(s, r); var gaps = new List<int>(); int last = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                var id = BootOne(s, r); WaitForCall(s, id, r); Settle(s, id, r);
+                if (s.TicketDrops.Earned > gaps.Count) { gaps.Add(s.TicketDrops.Booted - last); last = s.TicketDrops.Booted; Assert.AreEqual(id, s.TicketDrops.Ground.Last().SlotId); }
+                Assert.IsNull(PatrolEngine.Validate(s));
+            }
+            Assert.AreEqual(5, gaps[0], "the first ticket falls at the fifth booted car"); Assert.GreaterOrEqual(gaps.Count, 4);
+            foreach (var gap in gaps) Assert.That(gap, Is.InRange(5, 10));
+            int credits = s.Credits, onGround = c.TicketsOnGround.Count; Assert.AreEqual(gaps.Count, onGround);
+            Assert.AreEqual("missing", c.TicketPickup(999).Reason);
+            var first = c.TicketPickup(c.TicketsOnGround[0].Id); Assert.IsTrue(first.Ok); Assert.AreEqual(1, first.Number); Assert.AreEqual(credits, s.Credits, "found tickets are free");
+            Assert.IsTrue(c.TicketPickup(c.TicketsOnGround[0].Id).Ok); Assert.AreEqual(2, c.ScratchWaiting); Assert.AreEqual(onGround - 2, c.TicketsOnGround.Count); Assert.IsNull(PatrolEngine.Validate(s));
+            Assert.AreEqual("pending", c.ScratchOpenNext().Reason); Assert.AreEqual("pending", c.ScratchBuy().Reason);
+            Assert.IsTrue(c.ScratchRevealAll().Ok); Assert.IsTrue(c.ScratchOpenNext().Ok); Assert.AreEqual(2, c.ScratchTicket.Number); Assert.IsTrue(c.ScratchRevealAll().Ok);
+            Assert.AreEqual("empty", c.ScratchOpenNext().Reason); Assert.AreEqual(PatrolEngine.ExpectedCredits(s), s.Credits); Assert.IsNull(PatrolEngine.Validate(s));
+            s.Scratch.Found++; Assert.IsNotNull(PatrolEngine.Validate(s), "a found ticket that never lay on the ground");
+        }
+
+        [Test]
+        public void CatReactionsFollowTheWebTimings()
+        {
+            Assert.AreEqual("friendly", Cat.Choose(new Scripted(0))); Assert.AreEqual("feisty", Cat.Choose(new Scripted(.5))); Assert.AreEqual("shy", Cat.Choose(new Scripted(.99)));
+            Assert.AreEqual(7f, Cat.Duration("friendly"), 1e-4); Assert.AreEqual(2 + .7f + 10 + 1.1f + 2 + 1.1f + 3, Cat.Duration("feisty"), 1e-4); Assert.AreEqual(2 + .45f + 3 + .45f + 3, Cat.Duration("shy"), 1e-4);
+            var chase = Cat.Frame(7.7f, "feisty"); Assert.AreEqual("chase", chase.Stage); Assert.AreEqual(.5f, chase.Progress, 1e-4); Assert.IsFalse(chase.Complete);
+            Assert.IsTrue(Cat.Frame(99, "shy").Complete); Assert.AreEqual("hide", Cat.Frame(3, "shy").Stage);
+            Assert.AreEqual(5f + 3 + 4, Cat.Duration("friendly", new CatTiming { Approach = 5, RunAway = 4 }), 1e-4);
+        }
+
+        [Test]
+        public void OtherLotsUseTheArtPlanCoordinates()
+        {
+            var c1 = Lots.Get("courtyard-01"); Assert.AreEqual(-3.5f, c1.X); Assert.AreEqual(-5f, c1.Z); Assert.AreEqual(90f, c1.HeadingDeg);
+            var s20 = Lots.Get("service-20"); Assert.AreEqual(-2.75f, s20.X); Assert.AreEqual(-9.5f, s20.Z); Assert.AreEqual(90f, s20.HeadingDeg);
+            var m8 = Lots.Get("market-08"); Assert.AreEqual(-10.8f, m8.X); Assert.AreEqual(2f, m8.Z); Assert.AreEqual(180f, m8.HeadingDeg); Assert.IsTrue(m8.InFireLane);
+            Assert.IsTrue(Lots.Get("service-10").InFireLane); Assert.IsTrue(Lots.Get("courtyard-firelane").InFireLane); Assert.AreEqual(-12.2f, Lots.Get("courtyard-firelane").X);
+            foreach (var area in new[] { "courtyard", "service", "market" })
+            { var bays = Lots.In(area).Where(x => !x.Special).ToList(); Assert.AreEqual(bays.Count, bays.Select(b => (b.X, b.Z)).Distinct().Count(), area + " positions are distinct"); }
         }
     }
 }

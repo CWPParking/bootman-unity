@@ -64,12 +64,12 @@ namespace Bootman.Domain
 
         /// <summary>Lifetime earnings from parking work (fees, repairs, tips, upgrade tips) net of Alex's discounts and commission.</summary>
         public static int Earned(GameState s) => s.Paid * Rules.Payment + s.RepairsPaid * (Rules.CrashPayment - Rules.Payment) + s.TipsTotal
-            + s.Secret.FirstPaid + s.Secret.SecondPaid
+            + s.Secret.FirstPaid + s.Secret.SecondPaid + ScratchTickets.Winnings(s.Scratch) + LuckyBreak.Total(s.Lucky)
             + EquipmentRules.RewardTotal(s.UpgradeRewards) - s.Rookie.Discounts * Alex.DiscountAmount - s.Rookie.CommissionTotal - Appeals.DiscountTotal(s.Mercy);
 
         /// <summary>What the wallet must hold: starting credits + verified grants + earnings - everything spent.</summary>
         public static int ExpectedCredits(GameState s) => Rules.StartingCredits + s.FastPass.Funding + Earned(s)
-            - s.Rookie.InvestCost - ShopRules.Spending(s.Shop) - s.Equipment.Spent - s.Community.Donated - s.Secret.Donated;
+            - s.Rookie.InvestCost - ShopRules.Spending(s.Shop) - s.Equipment.Spent - s.Community.Donated - s.Secret.Donated - ScratchTickets.Spending(s.Scratch);
 
         public const int OperationMemory = 100;
 
@@ -123,7 +123,7 @@ namespace Bootman.Domain
             job.Wait = s.Paid == 0 ? Rules.FirstCallWait : Rules.CallWait;
             string area = Lots.AreaOf(job.SlotId);
             ClearEmptyReturns(s, area); if (area == s.Area) s.TrafficWait = 0; else s.Visit(area).Wait = 0;
-            Community.RecordBoot(s, area); Secret.RecordBoot(s, area); DailyBoots.Record(s, dayKey);
+            Community.RecordBoot(s, area); Secret.RecordBoot(s, area); TicketDrops.RecordBoot(s, job); DailyBoots.Record(s, dayKey);
         }
 
         /// <summary>Alex boots the car he asked about, using two of his own boots (answerRookie → install, worker 'alex').</summary>
@@ -455,7 +455,7 @@ namespace Bootman.Domain
             if (s.Jobs != null) foreach (var j in s.Jobs) if (j != null) { j.Worker ??= ""; j.BootOwner ??= ""; }
             if (s.Jobs != null && s.Jobs.All(j => j != null) && (s.Community == null || s.Schema == 1)) s.Community = new CommunityState { TotalBooted = Community.TotalBooted(s) };
             if (s.Rookie != null) { s.Rookie.AssignedLot ??= ""; s.Rookie.Autopilot ??= new AlexAutopilot(); s.Rookie.Autopilot.Scanned ??= new List<string>(); s.Rookie.Autopilot.Stage ??= "idle"; s.Rookie.Autopilot.SlotId ??= ""; s.Rookie.Experience ??= new AlexExperience(); }
-            s.Arrival ??= new Arrival(); s.AreaVisits ??= new List<AreaVisit>(); s.Maintenance ??= new MaintenanceState(); s.Secret ??= new SecretState();
+            s.Arrival ??= new Arrival(); s.AreaVisits ??= new List<AreaVisit>(); s.Maintenance ??= new MaintenanceState(); s.Secret ??= new SecretState(); s.Lucky ??= new LuckyState(); s.Scratch ??= new ScratchState(); s.TicketDrops ??= new TicketDropState();
             if (s.Jobs != null) foreach (var j in s.Jobs) if (j?.Customer != null) j.Customer.KickedPlanterId ??= "";
             foreach (var h in s.Community?.Helpers ?? new List<CommunityHelper>()) if (h != null) h.Targets ??= new List<HelperTarget>();
             if (string.IsNullOrEmpty(s.Arrival.Area)) s.Arrival.Area = FrontLot.AreaId;
@@ -484,7 +484,7 @@ namespace Bootman.Domain
             if (s.Level != ShopRules.LevelFor(s)) return "level";
             if (s.RepairsPaid < 0 || s.RepairsPaid > s.Paid || s.RepairsPaid > s.NextCustomer / Rules.CrashEvery) return "repairs";
             if (s.RecentOperations.Count > OperationMemory || s.RecentOperations.Any(o => o == null)) return "operations";
-            var part = ShopRules.Validate(s) ?? Alex.Validate(s) ?? EquipmentRules.Validate(s) ?? Appeals.Validate(s) ?? Rival.Validate(s) ?? Community.Validate(s) ?? Maintenance.Validate(s) ?? Secret.Validate(s) ?? Boredom.Validate(s);
+            var part = ShopRules.Validate(s) ?? Alex.Validate(s) ?? EquipmentRules.Validate(s) ?? Appeals.Validate(s) ?? Rival.Validate(s) ?? Community.Validate(s) ?? Maintenance.Validate(s) ?? Secret.Validate(s) ?? LuckyBreak.Validate(s) ?? ScratchTickets.Validate(s) ?? TicketDrops.Validate(s) ?? Boredom.Validate(s);
             if (part != null) return part;
             // The wallet is fully derived from recorded work, grants and purchases; any mismatch is tampering.
             if (s.Credits != ExpectedCredits(s)) return "ledger";

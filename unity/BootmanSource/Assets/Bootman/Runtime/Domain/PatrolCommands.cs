@@ -231,6 +231,25 @@ namespace Bootman.Domain
         public bool SecretCanChoose => Secret.CanChoose(S) ;
         public bool SecretDonate(bool yes, string operationId = null) => Done(Secret.ChooseDonation(S, yes, Op("secret-donate", operationId)));
 
+        // ------------------------------------------------------------------ lucky break, scratch tickets, the cat
+
+        public LuckyAvailability LuckyReady => LuckyBreak.Available(S, _nowMs());
+        /// <summary>Spins the free wheel (one spin a minute). Sector is the index into LuckyBreak.Sectors to land on.</summary>
+        public LuckyResult LuckySpin(string operationId = null) { var r = LuckyBreak.Spin(S, _nowMs(), _rng, Op("lucky", operationId)); Done(r.Ok || r.Reason == "cooldown"); return r; }
+        public ScratchAvailability ScratchReady => ScratchTickets.Available(S, _nowMs());
+        public ScratchTicket ScratchTicket => S.Scratch.Active;
+        public int ScratchWaiting => ScratchTickets.Waiting(S);
+        public ScratchResult ScratchBuy(string operationId = null) { var r = ScratchTickets.Buy(S, _nowMs(), _rng, Op("scratch-buy", operationId)); Done(r.Ok || r.Reason == "cooldown"); return r; }
+        /// <summary>Foil cells scratched this frame (index = row * 32 + column). Saves when the ticket is revealed, not per stroke.</summary>
+        public ScratchResult ScratchCells(IEnumerable<int> cells) { var r = ScratchTickets.Scratch(S, cells); if (r.NewlyRevealed) Done(true); else if (r.Changed) Changed?.Invoke(); return r; }
+        public ScratchResult ScratchRevealAll() { var r = ScratchTickets.Reveal(S); Done(r.Ok); return r; }
+        public ScratchResult ScratchOpenNext() { var r = ScratchTickets.OpenNext(S); Done(r.Ok); return r; }
+        /// <summary>Tickets lying on the ground in the current lot, and picking one up.</summary>
+        public List<TicketDrop> TicketsOnGround => TicketDrops.In(S);
+        public ScratchResult TicketPickup(int dropId, string operationId = null) { var r = ScratchTickets.Pickup(S, dropId, _rng, Op("ticket-pickup", operationId)); Done(r.Ok); return r; }
+        /// <summary>The cat's reaction to being tapped: "friendly", "feisty" or "shy". Timings are in Cat.Stages.</summary>
+        public string CatReaction() => Cat.Choose(_rng);
+
         // ------------------------------------------------------------------ planter cleanup
 
         /// <summary>Call when the detouring (every tenth) driver kicks a planter. True when a cleanup was scheduled.</summary>

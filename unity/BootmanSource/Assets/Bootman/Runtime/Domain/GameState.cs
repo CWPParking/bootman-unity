@@ -145,6 +145,9 @@ namespace Bootman.Domain
         public CommunityState Community = new CommunityState();
         public MaintenanceState Maintenance = new MaintenanceState();
         public SecretState Secret = new SecretState();
+        public LuckyState Lucky = new LuckyState();
+        public ScratchState Scratch = new ScratchState();
+        public TicketDropState TicketDrops = new TicketDropState();
         public List<DayCount> DailyBoots = new List<DayCount>();
         public BoredomState Boredom = new BoredomState();
         /// <summary>The last 100 caller-supplied operation ids. A request retried with one of these is never applied twice,
