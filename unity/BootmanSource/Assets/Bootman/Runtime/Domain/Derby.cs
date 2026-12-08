@@ -22,7 +22,7 @@ namespace Bootman.Domain
         public double SetSeconds = .45;
         /// <summary>Swing timing window either side of the plate time, at 0% (control) and 100% (max) power. Outside it
         /// the swing misses.</summary>
-        public double ControlWindow = .32, MaxWindow = .17;
+        public double ControlWindow = .32, MaxWindow = .145;
         /// <summary>|timing error| inside this reads PERFECT.</summary>
         public double ControlPerfect = .04, MaxPerfect = .022;
         /// <summary>Exit velocity of a perfectly struck ball, mph.</summary>

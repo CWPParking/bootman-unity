@@ -73,8 +73,8 @@ namespace Bootman.Tests
                 prev = s;
             }
             Assert.AreEqual(436, Hit(0, 0).Distance); Assert.AreEqual(106, Hit(0, 0).ExitVelocity); Assert.IsTrue(Hit(0, 0).HomeRun);
-            // noticeably easier to time at CONTROL: the stretch of timings that leave the park is over a quarter wider
-            Assert.Greater(HomerSpan(0), HomerSpan(1) * 1.25); Assert.Greater(HomerSpan(.5), HomerSpan(1)); Assert.Greater(HomerSpan(0), HomerSpan(.5));
+            // noticeably easier to time at CONTROL: the stretch of timings that leave the park is about half as wide again
+            Assert.Greater(HomerSpan(0), HomerSpan(1) * 1.45); Assert.Greater(HomerSpan(.5), HomerSpan(1)); Assert.Greater(HomerSpan(0), HomerSpan(.5));
             // a swing that is a hit at control is a clean miss at max
             Assert.IsNotNull(Hit(0, .25)); Assert.IsNull(Hit(1, .25));
             // and some timing homers at control but not at max
@@ -85,7 +85,7 @@ namespace Bootman.Tests
         public void MaxPowerNeverGuaranteesAHomeRun()
         {
             Assert.IsFalse(Hit(1, -.12).HomeRun, "early at max power stays in the park or goes foul");
-            Assert.IsFalse(Hit(1, .16).HomeRun);
+            Assert.IsFalse(Hit(1, .13).HomeRun);
             Assert.IsNull(Hit(1, .2), "outside the window is a miss");
             var g = Grooved(); AtPlate(g, -.12); g.Swing(); Assert.AreEqual(0, g.Score); Assert.AreEqual(1, g.OutCount);
         }
@@ -123,7 +123,7 @@ namespace Bootman.Tests
         {
             var g = Grooved();
             g.Swing(); Assert.AreEqual(1, g.OutCount); Assert.IsFalse(g.LastShot.Contact); StringAssert.Contains("Too early", g.Message); Settle(g);
-            AtPlate(g, .16); g.Swing(); Assert.IsTrue(g.LastShot.Foul); Assert.IsFalse(g.LastShot.HomeRun); Assert.AreEqual(2, g.OutCount); StringAssert.Contains("Foul", g.Message); Settle(g);
+            AtPlate(g, .13); g.Swing(); Assert.IsTrue(g.LastShot.Foul); Assert.IsFalse(g.LastShot.HomeRun); Assert.AreEqual(2, g.OutCount); StringAssert.Contains("Foul", g.Message); Settle(g);
             AtPlate(g, -.1); g.Swing(); var s = g.LastShot;
             Assert.IsTrue(s.Contact); Assert.IsFalse(s.Foul); Assert.IsFalse(s.HomeRun); Assert.Greater(s.Distance, 150); Assert.AreEqual(3, g.OutCount); StringAssert.Contains("Stayed in the park", g.Message);
             Assert.AreEqual(0, g.Score); Assert.AreEqual(0, g.Streak); Assert.AreEqual(3, g.Attempts);

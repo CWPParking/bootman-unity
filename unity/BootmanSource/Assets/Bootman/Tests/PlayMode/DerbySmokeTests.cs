@@ -148,7 +148,7 @@ namespace Bootman.Tests
                 yield return WaitFor(() => g.CanSwing && g.Attempts == 2, 3, "pitch after the whiff");
 
                 // Late contact: foul ball, lands outside the foul line.
-                g.Time = g.PlateTime + .16; Assert.IsTrue(d.TestSwing());
+                g.Time = g.PlateTime + .13; Assert.IsTrue(d.TestSwing());
                 Assert.IsTrue(g.LastShot.Foul); Assert.AreEqual(2, g.OutCount);
                 yield return WaitFor(() => g.Wait < .2, 3, "foul ball landing");
                 Assert.Greater(Mathf.Abs(Mathf.Atan2(d.BallLocal.x, d.BallLocal.z)), B.FoulAngle, "foul ball is in foul territory");
