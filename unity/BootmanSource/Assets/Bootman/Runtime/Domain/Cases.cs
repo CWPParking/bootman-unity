@@ -87,6 +87,7 @@ namespace Bootman.Domain
         // colors and bodyTypes from engine.js, plus clean black (0x07080a) that Chris asked for; appended so saved colour indexes keep their meaning
         public static readonly string[] ColorNames = { "Blue", "Red", "Cream", "Olive", "Silver", "Orange", "White", "Red", "Teal", "Navy", "Copper", "Black" };
         public static readonly int[] ColorHex = { 0x356b9c, 0xb74c43, 0xd9d4b9, 0x71816a, 0xa9b8c2, 0xc88642, 0xebe7db, 0xa64b40, 0x488785, 0x314d69, 0xb98763, 0x07080a };
+        public const int Black = 11; // index of clean black in ColorHex
         public static readonly string[] BodyTypes = { "sedan", "hatch", "suv", "coupe", "pickup" };
         public static string BodyName(string type) =>
             type == "hatch" ? "hatchback" : type == "suv" ? "SUV" : type ?? "car";

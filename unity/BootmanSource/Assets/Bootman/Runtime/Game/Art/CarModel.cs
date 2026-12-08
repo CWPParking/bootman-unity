@@ -101,7 +101,7 @@ namespace Bootman.Game.Art
             rings = new List<V3[]>();
             foreach (float t in new[] { sh.RoofRear - .012f, sh.RoofRear + .02f, tMid, sh.RoofFront - .02f, sh.RoofFront + .012f })
             {
-                float wt = GlassBottomW(t) * (1 - sh.Tumble) + .014f, yr = Math.Min(RoofY(t), H - .02f) + .006f;
+                float wt = GlassBottomW(t) * (1 - sh.Tumble) + .014f, yr = RoofY(t) + .008f;
                 rings.Add(Ring(Z(t), wt, yr - .06f, wt + .004f, yr - .02f, wt * .9f, yr + .012f, wt * .45f, yr + .026f));
             }
             paint.Loft(rings);
@@ -114,7 +114,7 @@ namespace Bootman.Game.Art
                 paint.Panel(Base(sh.Cowl), Corner(sh.RoofFront), Corner(sh.RoofFront - dA * .6f), Base(sh.Cowl - dA), outward, -.01f, .022f);          // A pillar
                 paint.Panel(Base(sh.RearBase), Corner(sh.RoofRear), Corner(sh.RoofRear + dC * .45f), Base(sh.RearBase + dC), outward, -.01f, .022f); // C pillar
                 var black = new MeshBuilder();
-                black.Bar(Base(tMid) + new V3(0, .02f, 0), Corner(tMid), .08f, .03f, .01f, new V3(0, 0, 1)); // B pillar
+                black.Bar(Base(tMid) + new V3(0, .02f, 0), V3.Lerp(Base(tMid), Corner(tMid), .9f), .08f, .03f, .01f, new V3(1, 0, 0)); // B pillar: 8 cm along the car, 3 cm proud
                 parts.Add(black.Finish("BPillar" + (s < 0 ? "Driver" : "Passenger"), Black));
                 // Chrome belt line under the side glass
                 var chrome = new MeshBuilder(); var belt = new List<V3>();

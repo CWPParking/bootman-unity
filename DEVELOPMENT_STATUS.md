@@ -42,7 +42,7 @@ Unity verification on Chris's PC (Unity 6000.6.12f1, URP 17.6.0, Input System on
 
 ## Blocked / not started
 - Android/iOS builds: Android/iOS modules not installed on Chris's PC. Web build not yet attempted. Interactive tap/touch input not yet verified by a person (project uses Input System only).
-- Firebase in a real project: needs Chris to create/select a dedicated Bootman dev Firebase project (Auth anonymous sign-in enabled, Functions deployed). Cloud-save conflict choice UI and cloud restore on a new device: not built yet (state is exposed by CloudBackedSaveStore).
+- Firebase in a real project: needs Chris to create/select a dedicated Bootman dev Firebase project (Auth anonymous sign-in enabled, Functions deployed). Cloud-save choices (CloudSaveUi): restore a cloud save on a device with no local save, and keep-this-device / use-cloud on a conflict; compile-checked only, not yet exercised against a live backend in Unity.
 - Not started: beer pong, derby, other mini games, other lots/town, shop/equipment, Alex, appeals, crashes, rival/cat/community/secret events, tickets, wardrobe, messages, payments/store adapters.
 
 ## Run

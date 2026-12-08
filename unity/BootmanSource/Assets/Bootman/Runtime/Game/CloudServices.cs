@@ -131,6 +131,25 @@ namespace Bootman.Game
             State = s == BackendStatus.Offline ? CloudSyncState.Offline : CloudSyncState.Error; Message = message;
         }
 
+        /// <summary>Reads the cloud save and validates it like a local one. Null state = none or unusable (see error).</summary>
+        public async Task<(GameState state, long revision, string error)> FetchCloud()
+        {
+            if (!_cloud.SignedIn) { var who = await _cloud.SignInAnonymously(); if (!who.Ok) return (null, 0, who.Message); }
+            var r = await _cloud.LoadGame();
+            if (!r.Ok) return (null, 0, r.Message);
+            if (!r.Value.Exists) return (null, 0, null);
+            GameState s;
+            try { s = JsonUtility.FromJson<GameState>(r.Value.StatePayload); } catch (Exception) { return (null, r.Value.Revision, "Cloud save is unreadable."); }
+            var why = PatrolEngine.Validate(s);
+            return why == null ? (s, r.Value.Revision, null) : (null, r.Value.Revision, "Cloud save failed checks (" + why + ").");
+        }
+
+        /// <summary>Player chose the cloud copy: it becomes the local save and the upload base; nothing is merged.</summary>
+        public void AdoptCloud(GameState s, long revision)
+        {
+            _local.Save(s); ServerRevision = revision; _pendingPayload = null; State = CloudSyncState.Idle; _retryAt = 0; Message = "Cloud save restored.";
+        }
+
         /// <summary>Player chose to keep this device's save: overwrite the cloud copy from the current server revision.</summary>
         public async Task<bool> ResolveKeepLocal()
         {
@@ -154,6 +173,47 @@ namespace Bootman.Game
         {
             if (Time.unscaledTime < _next) return; _next = Time.unscaledTime + .5f;
             CloudBackedSaveStore.Current?.Pump(Time.unscaledTime);
+        }
+    }
+
+    /// <summary>
+    /// Player-facing cloud save choices on the patrol HUD: offer to restore a cloud save on a device with no local save,
+    /// and ask which copy to keep when another device saved first (conflict). Never merges two wallets.
+    /// </summary>
+    public sealed class CloudSaveUi : MonoBehaviour
+    {
+        Hud _hud; CloudBackedSaveStore _store; Action<GameState> _apply; bool _asked;
+
+        public static CloudSaveUi Attach(GameObject host, Hud hud, CloudBackedSaveStore store, Action<GameState> apply)
+        {
+            var ui = host.AddComponent<CloudSaveUi>(); ui._hud = hud; ui._store = store; ui._apply = apply; return ui;
+        }
+
+        /// <summary>Call once at start when the device has no local save.</summary>
+        public async void OfferRestore()
+        {
+            var (state, rev, _) = await _store.FetchCloud();
+            if (state == null || this == null) return;
+            _hud.ShowOverlay("Cloud save found", $"Level {state.Level} · {Rules.FormatCredits(state.Credits)} credits · {state.Paid} paid collections. Continue that game on this device?",
+                new SheetButton { Label = "RESTORE CLOUD SAVE", Style = ButtonStyle.Gold, OnClick = () => { _hud.HideOverlay(); _store.AdoptCloud(state, rev); _apply(state); } },
+                new SheetButton { Label = "START FRESH HERE", Style = ButtonStyle.Secondary, OnClick = () => _hud.HideOverlay() });
+        }
+
+        void Update()
+        {
+            if (_store.State != CloudSyncState.Conflict) { _asked = false; return; }
+            if (_asked || _hud.OverlayVisible) return;
+            _asked = true; AskConflict();
+        }
+
+        async void AskConflict()
+        {
+            var (cloud, rev, error) = await _store.FetchCloud();
+            if (this == null) return;
+            string other = cloud != null ? $"Cloud copy: Level {cloud.Level}, {Rules.FormatCredits(cloud.Credits)} credits, {cloud.Paid} paid." : "The cloud copy can't be used" + (error != null ? $" ({error})" : "") + ".";
+            _hud.ShowOverlay("Save changed on another device", other + " Which game do you want to keep? The other one is replaced.",
+                new SheetButton { Label = "KEEP THIS DEVICE", Style = ButtonStyle.Gold, OnClick = async () => { _hud.HideOverlay(); await _store.ResolveKeepLocal(); } },
+                cloud == null ? null : new SheetButton { Label = "USE CLOUD SAVE", Style = ButtonStyle.Secondary, OnClick = () => { _hud.HideOverlay(); _store.AdoptCloud(cloud, rev); _apply(cloud); } });
         }
     }
 }
