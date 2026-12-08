@@ -47,7 +47,7 @@ namespace Bootman.Domain
         {
             { "courtyard", new[] { new[] { -3.5f, -5, 90 }, new[] { -3.5f, 4, 90 }, new[] { -3.5f, 7, 90 }, new[] { 3.5f, -2, 270 }, new[] { -3.5f, 1, 90 }, new[] { 3.5f, 1, 270 }, new[] { 3.5f, 4, 270 }, new[] { 3.5f, 7, 270 }, new[] { -3.5f, -2, 90 }, new[] { 3.5f, -5, 270 } } },
             { "service", new[] { new[] { -1.45f, 16.8f, 0 }, new[] { 7.25f, 16.8f, 0 }, new[] { -2.75f, 5.5f, 90 }, new[] { 10.15f, 16.8f, 0 }, new[] { -10.15f, 16.8f, 0 }, new[] { 2.75f, 5.5f, 270 }, new[] { 1.45f, 16.8f, 0 }, new[] { -2.75f, 2.5f, 90 }, new[] { 2.75f, 2.5f, 270 }, new[] { 12.3f, -2, 0 },
-                new[] { -2.75f, -.5f, 90 }, new[] { -7.25f, 16.8f, 0 }, new[] { 2.75f, -.5f, 270 }, new[] { 4.35f, 16.8f, 0 }, new[] { -2.75f, -3.5f, 90 }, new[] { 2.75f, -3.5f, 270 }, new[] { -2.75f, -6.5f, 90 }, new[] { 2.75f, -6.5f, 270 }, new[] { -4.35f, 16.8f, 0 }, new[] { -2.75f, -9.5f, 90 } } },
+                new[] { -2.75f, -.5f, 90 }, new[] { -7.25f, 16.8f, 0 }, new[] { 2.75f, -.5f, 270 }, new[] { 4.35f, 16.8f, 0 }, new[] { 2.75f, -6.5f, 270 }, new[] { 2.75f, -3.5f, 270 }, new[] { -2.75f, -3.5f, 90 }, new[] { -2.75f, -6.5f, 90 }, new[] { -2.75f, -9.5f, 90 }, new[] { -4.35f, 16.8f, 0 } } }, // 17-19 are neighbours for the limo
             { "market", new[] { new[] { -2.75f, 3, 90 }, new[] { 5, 12.75f, 270 }, new[] { -2.75f, 0, 90 }, new[] { 2.75f, 3, 270 }, new[] { 2.75f, 0, 270 }, new[] { -2.75f, -3, 90 }, new[] { 2.75f, -3, 270 }, new[] { -10.8f, 2, 180 } } },
         };
         static readonly HashSet<string> FireLaneBays = new HashSet<string> { "service-10", "market-08" };
@@ -78,10 +78,9 @@ namespace Bootman.Domain
                 if (area.Id == "courtyard") { All.Add(new SlotDef("courtyard-firelane", 0, "fire", UseArtPlan ? -12.2f : -(cols * GridX) / 2f - 2f, UseArtPlan ? 3f : -3.55f, UseArtPlan ? 180f : 0f, true, new Vehicle { Serial = 0, CaseId = "fire", ColorIndex = 0, Type = "sedan" }, area.Id, startsVacant: true)); running++; }
             }
             // Brian's limousine lies across Rear lot bays 17-19 (Secret.cs). It has its own position so it can be booted,
-            // and stays empty until the secret is found. Bays 17-19 are not side by side in the current Rear lot plan, so
-            // this position (between bays 17 and 18, across the island) is PROVISIONAL until the art plan gives the limo a place.
+            // and stays empty until the secret is found. In the art plan it lies nose north over bays 17-19 (about 9 m long).
             var bays = Secret.LimoBays.Select(id => All.First(sl => sl.Id == id)).ToList();
-            All.Add(new SlotDef(Secret.LimoId, 17, "double", UseArtPlan ? 0f : bays.Average(b => b.X), UseArtPlan ? -6.5f : bays.Average(b => b.Z), 90f, false,
+            All.Add(new SlotDef(Secret.LimoId, 17, "double", UseArtPlan ? -2.75f : bays.Average(b => b.X), UseArtPlan ? -6.5f : bays.Average(b => b.Z), UseArtPlan ? 0f : 90f, false,
                 new Vehicle { Serial = 0, CaseId = "double", ColorIndex = VehicleLooks.Black, Type = "limo" }, Secret.Area, startsVacant: true) { Special = true });
             foreach (var s in All) { ById[s.Id] = s; if (!ByArea.TryGetValue(s.Area, out var list)) ByArea[s.Area] = list = new List<SlotDef>(); if (!s.Special) list.Add(s); }
         }
