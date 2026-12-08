@@ -7,6 +7,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.UIElements;
 
 namespace Bootman.Tests
 {
@@ -70,8 +71,8 @@ namespace Bootman.Tests
             Assert.AreEqual(2, bootman.Rig.CountHumanoidArms());
             Assert.AreEqual(1.85f, bootman.Rig.Height, .12f, "model height about 1.85 m");
             Debug.Log($"[Bootman] Rigged model height {bootman.Rig.Height:0.000} m");
-            var ui = d.GetComponentInChildren<UnityEngine.UIElements.UIDocument>().rootVisualElement;
-            Assert.IsNotNull(ui.Q<UnityEngine.UIElements.Image>("landing-bootman"), "landing shows the Bootman cutout art");
+            var ui = d.GetComponentInChildren<UIDocument>().rootVisualElement;
+            Assert.IsNotNull(ui.Q<Image>("landing-bootman"), "landing shows the Bootman cutout art");
             foreach (var art in new[] { "Art/bootman-cutout", "Art/clamp-closeup", "Art/sedan-two-clamps" })
                 Assert.IsNotNull(Resources.Load<Texture2D>(art), art + " is in Resources");
             yield return Shot("01-landing");
