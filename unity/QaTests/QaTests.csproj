@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Independent QA edge-case tests for the engine-free Unity domain code (run outside Unity with `dotnet test`).
+       Pong tests compile only on branches that contain Runtime/Domain/Pong.cs. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DomainDir>../BootmanSource/Assets/Bootman/Runtime/Domain</DomainDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(DomainDir)/**/*.cs" />
+    <Compile Include="../BootmanSource/Assets/Bootman/Runtime/Contracts/**/*.cs" />
+    <Compile Include="Patrol/**/*.cs" />
+    <Compile Include="Pong/**/*.cs" Condition="Exists('$(DomainDir)/Pong.cs')" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
+  </ItemGroup>
+</Project>
