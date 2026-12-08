@@ -51,10 +51,10 @@ namespace Bootman.Game
             BeerPongArt.Billboard("Sun", root, new Vector3(-330, 30, 409), new Vector2(46, 46), BeerPongArt.SoftDisc, new Color(1f, .97f, .82f, 1f), -8);
             // Tree line beyond the park
             var greens = new[] { Mats.Get("#2f5a34", .02f), Mats.Get("#3b6b3a", .02f), Mats.Get("#27492d", .02f) };
-            for (int i = 0; i < 46; i++)
+            for (int i = 0; i < 80; i++)
             {
-                float a = Mathf.Lerp(-1.35f, 1.35f, i / 45f), r = FenceFeet(a) * Ft + 46 + (i % 3) * 9, s = 20 + (i * 7 % 5) * 3;
-                BeerPongArt.NoShadows(Shapes.Ball("Tree", root, Dir(a) * r + Vector3.up * (s * .28f + 4), new Vector3(s * 1.25f, s * .8f, s), greens[i % 3]));
+                float a = Mathf.Lerp(-1.4f, 1.4f, i / 79f), r = FenceFeet(a) * Ft + 50 + (i % 3) * 10, s = 13 + (i * 7 % 5) * 2.5f;
+                BeerPongArt.NoShadows(Shapes.Ball("Tree", root, Dir(a) * r + Vector3.up * (s * .3f + 5), new Vector3(s * 1.1f, s * 1.05f, s), greens[i % 3]));
             }
         }
 
@@ -90,10 +90,19 @@ namespace Bootman.Game
             foreach (var g in shell) BeerPongArt.NoShadows(g);
         }
 
+        /// <summary>Unlit crowd so the stands stay bright and colourful against the low sun.</summary>
+        static Material CrowdMat(Vector2 tiling)
+        {
+            var m = new Material(Mats.Get(new Color(1f, .97f, .92f), .05f, false, true)) { name = "Ballpark_Crowd" };
+            if (m.HasProperty("_BaseMap")) { m.SetTexture("_BaseMap", BeerPongArt.Crowd); m.SetTextureScale("_BaseMap", tiling); }
+            if (m.HasProperty("_MainTex")) { m.SetTexture("_MainTex", BeerPongArt.Crowd); m.SetTextureScale("_MainTex", tiling); }
+            return m;
+        }
+
         static void Wall(Transform root)
         {
             var wall = Mats.Get("#1f4d3b", .15f); var cap = Mats.Get("#e8c64a", .3f);
-            var stands = BeerPongArt.Textured(BeerPongArt.Crowd, Color.white, new Vector2(4, 1), .05f); var rail = Mats.Get("#1b3d31", .1f);
+            var stands = CrowdMat(new Vector2(3, 1)); var rail = Mats.Get("#1b3d31", .1f); var roof = Mats.Get("#27483c", .2f); var steel = Mats.Get("#3a4a55", .4f, true);
             const int segs = 30; float a0 = -Mathf.PI / 4 - .03f, a1 = Mathf.PI / 4 + .03f;
             for (int i = 0; i < segs; i++)
             {
@@ -106,10 +115,22 @@ namespace Bootman.Game
                 if (Mathf.Abs(tm - BoardSpray) < .13f) continue;
                 for (int k = 0; k < 3; k++)
                     BeerPongArt.NoShadows(Shapes.Box("Bleachers", root, mid + outward * (3.2f + k * 2.6f) + Vector3.up * (WallHeight + .2f + k * 1.5f), new Vector3(len * (1 + k * .02f), 1.9f, 2.8f), stands, e));
-                BeerPongArt.NoShadows(Shapes.Box("BleacherBack", root, mid + outward * 10.2f + Vector3.up * (WallHeight + 2.6f), new Vector3(len * 1.07f, 5.4f, .4f), rail, e));
+                // The corners are covered grandstands (taller, roofed), as in the reference; the middle is open bleachers.
+                bool covered = Mathf.Abs(tm) > .42f;
+                if (covered)
+                {
+                    for (int k = 3; k < 6; k++)
+                        BeerPongArt.NoShadows(Shapes.Box("Bleachers", root, mid + outward * (3.2f + k * 2.6f) + Vector3.up * (WallHeight + .2f + k * 1.5f), new Vector3(len * (1 + k * .02f), 1.9f, 2.8f), stands, e));
+                    BeerPongArt.NoShadows(Shapes.Box("StandRoof", root, mid + outward * 10.5f + Vector3.up * (WallHeight + 13.2f), new Vector3(len * 1.1f, .45f, 17), roof, e));
+                    BeerPongArt.NoShadows(Shapes.Box("StandBack", root, mid + outward * 18.6f + Vector3.up * (WallHeight + 6.6f), new Vector3(len * 1.12f, 13.2f, .4f), rail, e));
+                    if (i % 2 == 0) BeerPongArt.NoShadows(Shapes.Cyl("RoofPost", root, mid + outward * 2.4f + Vector3.up * (WallHeight + 6.6f), .28f, 13.2f, steel));
+                }
+                else BeerPongArt.NoShadows(Shapes.Box("BleacherBack", root, mid + outward * 10.2f + Vector3.up * (WallHeight + 2.6f), new Vector3(len * 1.07f, 5.4f, .4f), rail, e));
+                // bunting along the top of the wall
+                BeerPongArt.NoShadows(Shapes.Cyl("Bunting", root, mid + outward * -.24f + Vector3.up * (WallHeight + .75f), 1.3f, .05f, Mats.Get(i % 3 == 0 ? "#c8392f" : i % 3 == 1 ? "#f4f1e6" : "#24467c", .2f), new Vector3(90, yaw + 0, 0)));
             }
-            foreach (var (spray, label) in new[] { (-.72f, "365 FT"), (0f, "385 FT"), (.72f, "365 FT") })
-                new DotSign("FenceSign", root, OnField(spray, FenceFeet(spray), 1.55f) - Dir(spray) * .45f, label, Mats.Hex("#e9e4d2"), 1.25f, 0, spray * Mathf.Rad2Deg);
+            foreach (var (spray, label) in new[] { (-.6f, "365 FT"), (.06f, "385 FT"), (.6f, "365 FT") })
+                new DotSign("FenceSign", root, OnField(spray, FenceFeet(spray), 1.5f) - Dir(spray) * .45f, label, Mats.Hex("#e9e4d2"), 2f, 0, spray * Mathf.Rad2Deg);
             // Flag pole in centre field
             var fp = OnField(-.1f, FenceFeet(.1f)) + Dir(-.1f) * 13;
             BeerPongArt.NoShadows(Shapes.Cyl("FlagPole", root, fp + Vector3.up * 11, .22f, 22, Mats.Get("#d9dde0", .5f, true)));
@@ -120,7 +141,7 @@ namespace Bootman.Game
         /// <summary>Covered grandstands down both lines, outside foul territory, with a low green wall and bunting.</summary>
         static void Grandstands(Transform root)
         {
-            var stands = BeerPongArt.Textured(BeerPongArt.Crowd, Color.white, new Vector2(7, 1), .05f);
+            var stands = CrowdMat(new Vector2(22, 1));
             var green = Mats.Get("#1f4d3b", .15f); var roof = Mats.Get("#27483c", .2f); var steel = Mats.Get("#3a4a55", .4f, true);
             Color[] bunting = { Mats.Hex("#c8392f"), Mats.Hex("#f4f1e6"), Mats.Hex("#24467c") };
             foreach (var side in new[] { -1f, 1f })

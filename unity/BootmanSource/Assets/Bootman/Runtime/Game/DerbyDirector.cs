@@ -148,19 +148,20 @@ namespace Bootman.Game
         void PlaceCamera()
         {
             bool portrait = _cam.aspect < 1;
-            _cam.fieldOfView = portrait ? 78 : 58;
+            _cam.fieldOfView = portrait ? 84 : 66;
             _camPos = Eye;
-            _camRot = Quaternion.LookRotation(new Vector3(.5f, portrait ? -.6f : -1.1f, 18) - _camPos);
+            _camRot = Quaternion.LookRotation(new Vector3(.55f, portrait ? -1.6f : -2.1f, 18) - _camPos);
             _cam.transform.localPosition = _camPos; _cam.transform.localRotation = _camRot;
         }
 
         // ---------------------------------------------------------------- first-person arms and bat
 
         const float BatLen = .86f, SweetAlong = .62f;
-        static readonly Vector3 Eye = new Vector3(-.7f, 1.55f, -2.3f);
-        static readonly Vector3 ShoulderL = new Vector3(-1.5f, 1.2f, -2.05f), ShoulderR = new Vector3(-.5f, .62f, -2.1f);
+        readonly Transform[] _knuckles = new Transform[8];
+        static readonly Vector3 Eye = new Vector3(-.74f, 1.5f, -1.55f);
+        static readonly Vector3 ShoulderL = Eye + new Vector3(-.62f, -.36f, .2f), ShoulderR = Eye + new Vector3(.2f, -.74f, .1f);
         // Swing key frames: where the hands are and where the bat points (ready, contact over the plate, follow-through).
-        static readonly Vector3 GripReady = new Vector3(-.62f, 1.0f, -.78f), GripContact = new Vector3(-.5f, 1.0f, -.2f), GripThrough = new Vector3(-1.02f, 1.28f, -.8f);
+        static readonly Vector3 GripReady = new Vector3(-.66f, 1.02f, -.62f), GripContact = new Vector3(-.5f, 1.0f, -.2f), GripThrough = new Vector3(-1.02f, 1.28f, -.8f);
         static readonly Vector3 AimReady = new Vector3(.95f, .22f, -.25f), AimContact = new Vector3(1f, -.02f, .2f), AimThrough = new Vector3(-.72f, .42f, -.55f);
 
         void BuildFirstPerson()
@@ -170,6 +171,7 @@ namespace Bootman.Game
             Transform Part(string n, Material m, PrimitiveType t = PrimitiveType.Cylinder) => Shapes.Prim(t, n, transform, Vector3.zero, Vector3.one, m).transform;
             _sleeveL = Part("SleeveL", navy); _sleeveR = Part("SleeveR", navy); _foreL = Part("ForearmL", skin); _foreR = Part("ForearmR", skin);
             _handL = Part("HandL", skin, PrimitiveType.Sphere); _handR = Part("HandR", skin, PrimitiveType.Sphere);
+            for (int i = 0; i < _knuckles.Length; i++) _knuckles[i] = Part("Finger", skin, PrimitiveType.Sphere);
             _watch = Part("WatchBand", black); _watchFace = Part("WatchFace", Mats.Get("#2a2d31", .8f, true));
             _bat = Shapes.Node("Bat", transform, Vector3.zero);
             Shapes.Cyl("Knob", _bat.transform, new Vector3(0, .012f, 0), .058f, .024f, wood);
@@ -204,16 +206,24 @@ namespace Bootman.Game
             if (phase < .01f) { grip += new Vector3(-.05f, .03f, -.07f) * load + new Vector3(0, Mathf.Sin(_clock * 2.2f) * .008f, 0); aim = (aim + new Vector3(-.06f, 0, -.1f) * load).normalized; }
             _bat.transform.localPosition = grip; _bat.transform.localRotation = Quaternion.FromToRotation(Vector3.up, aim);
             Vector3 hl = grip + aim * .05f, hr = grip + aim * .145f;
-            _handL.localPosition = hl; _handR.localPosition = hr; _handL.localScale = _handR.localScale = new Vector3(.105f, .1f, .115f);
+            _handL.localPosition = hl; _handR.localPosition = hr; _handL.localScale = _handR.localScale = new Vector3(.12f, .1f, .125f);
+            // Fingers: four knuckles per fist wrapped over the handle on the side the player sees
+            var toEye = (Eye - grip); toEye -= aim * Vector3.Dot(toEye, aim); toEye = toEye.normalized;
+            for (int i = 0; i < 8; i++)
+            {
+                var c = i < 4 ? hl : hr; int f = i % 4;
+                _knuckles[i].localPosition = c + aim * ((f - 1.5f) * .024f) + toEye * .05f + Vector3.up * .012f;
+                _knuckles[i].localScale = new Vector3(.03f, .03f, .05f); _knuckles[i].localRotation = _bat.transform.localRotation;
+            }
             _handL.localRotation = _handR.localRotation = _bat.transform.localRotation;
             Vector3 wl = hl + (ShoulderL - hl).normalized * .05f, wr = hr + (ShoulderR - hr).normalized * .05f;
-            Segment(_sleeveL, ShoulderL, Vector3.Lerp(ShoulderL, wl, .5f), .2f); Segment(_foreL, Vector3.Lerp(ShoulderL, wl, .46f), wl, .088f);
-            Segment(_sleeveR, ShoulderR, Vector3.Lerp(ShoulderR, wr, .5f), .2f); Segment(_foreR, Vector3.Lerp(ShoulderR, wr, .46f), wr, .088f);
+            Segment(_sleeveL, ShoulderL, Vector3.Lerp(ShoulderL, wl, .52f), .17f); Segment(_foreL, Vector3.Lerp(ShoulderL, wl, .46f), wl, .1f);
+            Segment(_sleeveR, ShoulderR, Vector3.Lerp(ShoulderR, wr, .6f), .17f); Segment(_foreR, Vector3.Lerp(ShoulderR, wr, .54f), wr, .1f);
             // Black watch on the left wrist
             var along = (wl - ShoulderL).normalized;
-            Segment(_watch, wl - along * .1f, wl - along * .055f, .104f);
+            Segment(_watch, wl - along * .1f, wl - along * .055f, .116f);
             var up = Vector3.Cross(along, Vector3.Cross(Vector3.up, along)).normalized;
-            Segment(_watchFace, wl - along * .0775f + up * .045f, wl - along * .0775f + up * .062f, .056f);
+            Segment(_watchFace, wl - along * .0775f + up * .05f, wl - along * .0775f + up * .068f, .062f);
         }
 
         // ---------------------------------------------------------------- flow
@@ -355,9 +365,9 @@ namespace Bootman.Game
                 var centre = B.OnField(spray, B.FenceFeet(spray)) + B.Dir(spray) * 55 + Vector3.up * height;
                 float a = k * 2.399963f, z = 1 - 2 * (k + .5f) / SparksPerBurst, r = Mathf.Sqrt(1 - z * z);
                 var dir = new Vector3(Mathf.Cos(a) * r, z, Mathf.Sin(a) * r);
-                float reach = (11 + (burst % 3) * 3.5f) * (1 - (1 - t) * (1 - t));
+                float reach = (15 + (burst % 3) * 5f) * (1 - (1 - t) * (1 - t));
                 _sparks[i].localPosition = centre + dir * reach + Vector3.down * (t * t * 5);
-                _sparks[i].localScale = Vector3.one * Mathf.Lerp(1.25f, .2f, t * t);
+                _sparks[i].localScale = Vector3.one * Mathf.Lerp(2.3f, .4f, t * t);
             }
         }
 

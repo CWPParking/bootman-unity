@@ -31,8 +31,20 @@ namespace Bootman.Tests
         }
 
         /// <summary>Renders the tavern camera straight into a texture (works in batch mode, where end-of-frame never comes).</summary>
+        /// <summary>In an interactive (windowed) editor run, capture the whole screen with the HUD, as FrontLotSmokeTests
+        /// does. Batch mode never reaches end-of-frame, so Shot() renders the game's camera to a texture there instead.</summary>
+        static bool Live => !Application.isBatchMode;
+        static IEnumerator LiveShot(string name)
+        {
+            Directory.CreateDirectory(ShotDir);
+            yield return new WaitForEndOfFrame();
+            var full = ScreenCapture.CaptureScreenshotAsTexture();
+            if (full != null) { File.WriteAllBytes(Path.Combine(ShotDir, "beerpong-" + name + ".png"), full.EncodeToPNG()); Object.Destroy(full); }
+        }
+
         static void Shot(BeerPongDirector d, string name, int w = 1280, int h = 720)
         {
+            if (Live) return;
             Directory.CreateDirectory(ShotDir);
             var cam = d.Camera; var rt = new RenderTexture(w, h, 24); var prevActive = RenderTexture.active;
             cam.targetTexture = rt; cam.ResetAspect(); d.Refit(); cam.Render();
@@ -68,7 +80,7 @@ namespace Bootman.Tests
                 Assert.AreEqual(2, d.Bootman.Rig.CountHumanoidArms());
                 Assert.IsNotNull(Resources.Load<Texture2D>(V.FeltLogoPath), "felt logo art is in Resources");
                 for (int i = 0; i < 6; i++) Assert.IsTrue(d.CupVisible(i), "six cups racked");
-                Shot(d, "01-ready");
+                Shot(d, "01-ready"); if (Live) yield return LiveShot("01-ready");
 
                 d.TestStart();
                 yield return Frames(3);
@@ -99,7 +111,7 @@ namespace Bootman.Tests
                 yield return Frames(3);
                 Assert.Less(d.BallLocal.z, restZ - .15f, "ball is drawn back during the pull");
                 Assert.That(d.HandToBall, Is.InRange(0f, .16f), "hand stays on the ball through the wind-up");
-                Shot(d, "02a-windup");
+                Shot(d, "02a-windup"); if (Live) yield return LiveShot("02a-windup");
                 d.TestCancelDrag();
                 yield return null;
                 Assert.AreEqual(0, d.Game.Attempts, "cancelled wind-up costs no shot");
@@ -109,7 +121,7 @@ namespace Bootman.Tests
                 yield return Frames(2);
                 Assert.IsTrue(d.LandingRingOnTarget, "landing ring highlights the cup it will drop into");
                 Assert.That(d.HandToBall, Is.InRange(0f, .16f), "Bootman holds the ball: the arc starts at his hand");
-                Shot(d, "02-aim");
+                Shot(d, "02-aim"); if (Live) yield return LiveShot("02-aim");
                 Shot(d, "02-aim-portrait", 720, 1280);
                 Assert.IsTrue(d.TestThrow());
                 Assert.IsFalse(d.TestThrow(), "no second throw while the ball is in the air");
@@ -117,13 +129,13 @@ namespace Bootman.Tests
                 yield return WaitFor(() => flight.Elapsed > flight.Duration * .45, 3, "mid flight");
                 var mid = V.W(PongGame.Position(flight, flight.Elapsed));
                 Assert.Less((d.BallLocal - mid).magnitude, .05f, "the ball is on the previewed trajectory");
-                Shot(d, "03-flight");
+                Shot(d, "03-flight"); if (Live) yield return LiveShot("03-flight");
                 yield return WaitFor(() => flight.Resolved, 3, "landing");
                 yield return null;
                 Assert.AreEqual(100, d.Game.Score);
                 Assert.IsFalse(d.Game.CupsUp[5]);
                 Assert.That(d.Hud.BannerText, Is.EqualTo("PERFECT ARC!").Or.EqualTo("GREAT SHOT!"));
-                Shot(d, "04-cup-down");
+                Shot(d, "04-cup-down"); if (Live) yield return LiveShot("04-cup-down");
                 yield return WaitFor(() => d.Game.Flight == null, 3, "shot settled");
                 yield return WaitFor(() => !d.CupVisible(5), 3, "sunk cup removed from the table");
                 Assert.AreEqual("1/6", ui.Q<Label>("pong-cups").text);
@@ -136,7 +148,7 @@ namespace Bootman.Tests
                 yield return Frames(8);
                 Assert.AreEqual(100, d.Game.Score); Assert.AreEqual(2, d.Game.Attempts);
                 Assert.AreNotEqual(PongMiss.None, d.Game.LastMiss);
-                Shot(d, "05-miss");
+                Shot(d, "05-miss"); if (Live) yield return LiveShot("05-miss");
                 yield return WaitFor(() => d.Game.Flight == null, 3, "miss settled");
 
                 // Clear the rest of the rack: the round ends early and is recorded exactly once.
@@ -157,7 +169,7 @@ namespace Bootman.Tests
                 Assert.AreEqual(600, host.BestScore("pong"));
                 yield return WaitFor(() => !d.CupVisible(4), 3, "last cup cleared away");
                 yield return Frames(5);
-                Shot(d, "06-table-cleared");
+                Shot(d, "06-table-cleared"); if (Live) yield return LiveShot("06-table-cleared");
 
                 // Replay: clean round state, personal best kept.
                 d.TestReplay();
