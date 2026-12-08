@@ -77,14 +77,14 @@ namespace Bootman.Game
                 // arm: from cocked high behind the head (150), over the top to the release point (250, forward and up), down across the body (335)
                 armR = t < .4f ? Mathf.Lerp(150, 250, t / .4f) : Mathf.Lerp(250, 335, Mathf.SmoothStep(0, 1, (t - .4f) / .6f));
                 elbR = t < .4f ? Mathf.Lerp(40, -8, t / .4f) : Mathf.Lerp(-8, -35, (t - .4f) / .6f);
-                armL = Mathf.Lerp(-95, 25, Mathf.Clamp01(t / .5f)); elbL = -100;
+                armL = Mathf.Lerp(-95, 25, Mathf.Clamp01(t / .5f)); elbL = Mathf.Lerp(-12, -100, Mathf.Clamp01(t / .3f));
                 knee = 0; turn = Mathf.Lerp(70, -25, Mathf.Clamp01(t / .5f)); lean = Mathf.Lerp(4, 46, Mathf.SmoothStep(0, 1, t)); stride = Mathf.Lerp(.5f, 1, Mathf.Clamp01(t / .3f));
             }
             else
             {
-                float w = Mathf.Clamp01(windup), lift = Mathf.Sin(Mathf.Clamp01(w / .75f) * Mathf.PI);
+                float w = Mathf.Clamp01(windup), lift = Mathf.Sin(w * Mathf.PI * .85f); // still lifted at the top of the windup, dropping into the stride
                 armR = Mathf.Lerp(-40, 150, Mathf.SmoothStep(0, 1, Mathf.Clamp01((w - .15f) / .6f))); elbR = Mathf.Lerp(-80, 40, Mathf.SmoothStep(0, 1, Mathf.Clamp01((w - .15f) / .6f))); // forearm carries on upward, ball above the head
-                armL = Mathf.Lerp(-40, -95, Mathf.SmoothStep(0, 1, Mathf.Clamp01((w - .15f) / .6f))); elbL = Mathf.Lerp(-85, -60, w);
+                armL = Mathf.Lerp(-40, -80, Mathf.SmoothStep(0, 1, Mathf.Clamp01((w - .15f) / .6f))); elbL = Mathf.Lerp(-85, -12, w); // glove reaches out toward the plate at chest height
                 knee = lift; turn = Mathf.Lerp(0, 70, Mathf.SmoothStep(0, 1, Mathf.Clamp01(w / .5f))); lean = -4 * lift; stride = Mathf.Clamp01((w - .75f) / .25f) * .5f;
                 snap = w > 0;
             }
