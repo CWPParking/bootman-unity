@@ -373,6 +373,7 @@ namespace Bootman.Domain
             string from = s.Area; var left = s.Visit(from); var to = s.Visit(area);
             if (HasLotWork(s, from, true) || s.Arrival.Active && s.Arrival.Area == from) ClearEmptyReturns(s, from); else left.DepartedEmpty = true;
             left.Wait = s.TrafficWait; s.Area = area; s.TrafficWait = to.Wait; to.Wait = 0; to.Visits++;
+            Community.OnVisit(s, area);
             if (to.DepartedEmpty)
             {
                 to.DepartedEmpty = false;
@@ -445,7 +446,9 @@ namespace Bootman.Domain
             if (s.Equipment == null || s.Equipment.Entries == null || s.Equipment.Entries.Count == 0) s.Equipment = EquipmentRules.Fresh();
             if (s.Jobs != null) foreach (var j in s.Jobs) if (j != null) { j.Worker ??= ""; j.BootOwner ??= ""; }
             if (s.Jobs != null && s.Jobs.All(j => j != null) && (s.Community == null || s.Schema == 1)) s.Community = new CommunityState { TotalBooted = Community.TotalBooted(s) };
-            s.Arrival ??= new Arrival(); s.AreaVisits ??= new List<AreaVisit>();
+            s.Arrival ??= new Arrival(); s.AreaVisits ??= new List<AreaVisit>(); s.Maintenance ??= new MaintenanceState();
+            if (s.Jobs != null) foreach (var j in s.Jobs) if (j?.Customer != null) j.Customer.KickedPlanterId ??= "";
+            foreach (var h in s.Community?.Helpers ?? new List<CommunityHelper>()) if (h != null) h.Targets ??= new List<HelperTarget>();
             if (string.IsNullOrEmpty(s.Arrival.Area)) s.Arrival.Area = FrontLot.AreaId;
             foreach (var e in s.RivalQueue) if (e != null && string.IsNullOrEmpty(e.Area)) e.Area = FrontLot.AreaId;
             // Schema 3 opened the Courtyard, Rear and Market lots: older saves get their starting cars now.
@@ -472,7 +475,7 @@ namespace Bootman.Domain
             if (s.Level != ShopRules.LevelFor(s)) return "level";
             if (s.RepairsPaid < 0 || s.RepairsPaid > s.Paid || s.RepairsPaid > s.NextCustomer / Rules.CrashEvery) return "repairs";
             if (s.RecentOperations.Count > OperationMemory || s.RecentOperations.Any(o => o == null)) return "operations";
-            var part = ShopRules.Validate(s) ?? Alex.Validate(s) ?? EquipmentRules.Validate(s) ?? Appeals.Validate(s) ?? Rival.Validate(s) ?? Community.Validate(s) ?? Boredom.Validate(s);
+            var part = ShopRules.Validate(s) ?? Alex.Validate(s) ?? EquipmentRules.Validate(s) ?? Appeals.Validate(s) ?? Rival.Validate(s) ?? Community.Validate(s) ?? Maintenance.Validate(s) ?? Boredom.Validate(s);
             if (part != null) return part;
             // The wallet is fully derived from recorded work, grants and purchases; any mismatch is tampering.
             if (s.Credits != ExpectedCredits(s)) return "ledger";

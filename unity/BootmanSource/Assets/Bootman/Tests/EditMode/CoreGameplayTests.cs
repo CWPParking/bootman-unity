@@ -881,5 +881,60 @@ namespace Bootman.Tests
             Assert.AreEqual("locked", c.VisitLot("service").Reason); Assert.AreEqual(0, saves);
             Assert.IsTrue(c.VisitLot("courtyard").Changed); Assert.AreEqual(1, saves); Assert.AreEqual("courtyard", c.Area);
         }
+
+        // ---------------------------------------------------------------- town events that need lot travel
+
+        /// <summary>A save with every core lot open (courtyard by collections, Rear lot bought).</summary>
+        static GameState WithRearLot()
+        {
+            var s = Veteran(Rules.CourtyardCollections + 40);
+            Assert.IsTrue(ShopRules.Purchase(s, "service", 0).Ok, "buy the Rear lot"); Assert.IsNull(PatrolEngine.Validate(s));
+            return s;
+        }
+
+        [Test]
+        public void PaidHelperPointsOutTwoRearLotViolationsAfterTwoBootsElsewhere()
+        {
+            var r = new SystemRandom(9); var s = WithRearLot(); var c = Commands(s, r);
+            s.Community.Requests.Add(new CommunityRequest { Id = s.Community.TotalBooted, Area = "front", Stage = "asking" });
+            Assert.IsTrue(c.Donate(true)); var helper = s.Community.Helpers.Single(); Assert.AreEqual("waiting", helper.Phase);
+            s.Community.Requests[0].Stage = "leave"; Assert.IsTrue(Community.Finish(s)); Assert.IsNull(PatrolEngine.Validate(s));
+
+            BootOne(s, r); Assert.AreEqual(0, helper.OtherBoots, "boots before Bootman leaves the lot do not count");
+            c.VisitLot("service"); Assert.IsTrue(helper.Departed); Assert.AreEqual("waiting", helper.Phase); Assert.IsNull(c.GuideBegin());
+            BootOne(s, r); Assert.AreEqual(0, helper.OtherBoots, "Rear lot boots do not count either");
+            c.VisitLot("courtyard"); BootOne(s, r); BootOne(s, r); Assert.AreEqual(2, helper.OtherBoots);
+            c.VisitLot("service"); Assert.AreEqual("ready", helper.Phase); Assert.IsNull(PatrolEngine.Validate(s));
+
+            var guide = c.GuideBegin(); Assert.AreSame(helper, guide); Assert.AreEqual("guiding", guide.Phase); Assert.AreEqual(2, guide.Targets.Count);
+            foreach (var t in guide.Targets) { var j = s.Job(t.SlotId); Assert.AreEqual("service", Lots.AreaOf(t.SlotId)); Assert.IsTrue(PatrolEngine.Profile(j).Eligible); Assert.AreEqual(JobStatus.Parked, j.Status); }
+            Assert.IsNull(PatrolEngine.Validate(s)); Assert.AreSame(guide, c.GuideBegin(), "asking again resumes the same visit");
+            Assert.IsFalse(c.GuideFinish(guide.Id), "he has not finished pointing");
+            foreach (var stage in Community.GuideStages) Assert.IsTrue(c.GuideUpdate(guide.Id, stage, 1));
+            Assert.IsFalse(c.GuideUpdate(guide.Id, "emerge", 0), "stages never go backwards");
+            int credits = s.Credits; Assert.IsTrue(c.GuideFinish(guide.Id));
+            Assert.IsEmpty(s.Community.Helpers); Assert.AreEqual(1, s.Community.Completed); Assert.AreEqual(credits, s.Credits); Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void KickedPlanterIsCleanedUpOnTheFifthReturnToThatLot()
+        {
+            var r = new SystemRandom(11); var s = Veteran(29); var c = Commands(s, r); // next customer is number 30: upset, with a detour
+            var id = BootOne(s, r); WaitForCall(s, id, r); var customer = s.Job(id).Customer;
+            Assert.AreEqual(30, customer.Number); Assert.IsTrue(customer.Detour);
+            Assert.IsFalse(c.KickPlanter(id, "nowhere")); Assert.IsTrue(c.KickPlanter(id, "left-1"));
+            Assert.IsFalse(c.KickPlanter(id, "right-0"), "one kick per customer");
+            var mess = c.Planters().Single(); Assert.AreEqual("mess", mess.Stage); Assert.AreEqual(30, mess.CausedBy); Assert.AreEqual(mess.DamagedVisit + 5, mess.DueVisit);
+            Assert.IsNull(PatrolEngine.Validate(s)); Settle(s, id, r);
+
+            for (int back = 1; back <= 4; back++) { c.VisitLot("courtyard"); c.VisitLot("front"); Assert.IsNull(c.CleanupBegin(), "return " + back); }
+            c.VisitLot("courtyard"); Assert.IsNull(c.CleanupBegin(), "the caretaker only appears in the damaged lot");
+            c.VisitLot("front"); var cleanup = c.CleanupBegin(); Assert.AreSame(mess, cleanup); Assert.AreEqual("walkOut", cleanup.Stage);
+            Assert.IsFalse(c.CleanupUpdate(cleanup.Id, "sweep", 0), "no skipping stages"); Assert.IsFalse(c.CleanupFinish(cleanup.Id));
+            foreach (var stage in Maintenance.Stages) { Assert.IsTrue(c.CleanupUpdate(cleanup.Id, stage, 2)); Assert.AreEqual(Array.IndexOf(Maintenance.Stages, stage) >= 3, cleanup.Signed, stage); Assert.IsNull(PatrolEngine.Validate(s)); }
+            int credits = s.Credits; Assert.IsTrue(c.CleanupFinish(cleanup.Id)); Assert.AreEqual("done", cleanup.Stage); Assert.AreEqual(credits, s.Credits);
+            Assert.IsNull(c.CleanupBegin()); Assert.IsNull(PatrolEngine.Validate(s));
+            cleanup.Stage = "mess"; cleanup.DueVisit = 0; Assert.IsNotNull(PatrolEngine.Validate(s), "a forged schedule is rejected");
+        }
     }
 }

@@ -5,7 +5,8 @@ using System.Linq;
 namespace Bootman.Domain
 {
     [Serializable] public class CommunityRequest { public int Id; public string Area = FrontLot.AreaId; public string Stage = "pending"; public float Elapsed; public string Choice = ""; }
-    [Serializable] public class CommunityHelper { public int Id; public string OriginArea = FrontLot.AreaId; public bool Departed; public int OtherBoots; public string Phase = "waiting"; public string Stage = "emerge"; public float Elapsed; }
+    [Serializable] public class CommunityHelper { public int Id; public string OriginArea = FrontLot.AreaId; public bool Departed; public int OtherBoots; public string Phase = "waiting"; public string Stage = "emerge"; public float Elapsed; public List<HelperTarget> Targets = new List<HelperTarget>(); }
+    [Serializable] public class HelperTarget { public string SlotId; public int Serial; }
 
     [Serializable]
     public class CommunityState
@@ -20,15 +21,17 @@ namespace Bootman.Domain
 
     /// <summary>
     /// Community encounters, ported from reference-web/dist/community.js (release 83): once in every hundred booted cars a
-    /// neighbour asks Bootman for a 4-credit donation. Saying yes costs 4 credits and records a helper who, in the web
-    /// game, later points out two violations in the Rear lot. That guide visit needs the Rear lot, which Unity does not
-    /// have yet, so helpers are recorded and kept waiting. The request scene itself is presentation.
+    /// neighbour asks Bootman for a 4-credit donation. Saying yes costs 4 credits and records a helper. Once Bootman
+    /// has left that lot and booted two more cars outside the Rear lot, the helper is waiting on his next visit to the
+    /// Rear lot and points out two violations there. Both scenes are presentation; they report their stages here.
     /// </summary>
     public static class Community
     {
         public const int Every = 100;
         public const int Donation = 40;
         public static readonly string[] RequestStages = { "pending", "approach", "asking", "blessing", "leave" };
+        public static readonly string[] GuideStages = { "emerge", "runFirst", "pointFirst", "runSecond", "pointSecond", "leave" };
+        public const string GuideArea = "service";
 
         static int Roll(IRandom rng, int n) => n <= 0 ? 0 : Math.Min(n - 1, (int)Math.Floor(Math.Max(0, Math.Min(.999999999, rng.Next01())) * n));
 
@@ -38,6 +41,7 @@ namespace Bootman.Domain
         internal static void RecordBoot(GameState s, string area)
         {
             var c = s.Community; c.TotalBooted++;
+            foreach (var h in c.Helpers) if (h.Phase == "waiting" && h.Departed && area != GuideArea) h.OtherBoots++;
             if (c.NextAt == 0 || c.TotalBooted < c.NextAt) return;
             c.Requests.Add(new CommunityRequest { Id = c.NextAt, Area = area }); c.LastAt = c.NextAt; c.NextAt = 0;
         }
@@ -48,6 +52,49 @@ namespace Bootman.Domain
             var c = s.Community; if (c.NextAt != 0) return;
             c.NextAt = c.LastAt == 0 ? c.TotalBooted + 1 + Roll(rng, Every - c.TotalBooted % Every) : ((c.LastAt - 1) / Every + 1) * Every + 1 + Roll(rng, Every);
             if (c.NextAt <= c.TotalBooted) c.NextAt = c.TotalBooted + 1;
+        }
+
+        /// <summary>Bootman drove to another lot: helpers he has paid for start counting, and show up at the Rear lot when due.</summary>
+        internal static void OnVisit(GameState s, string to)
+        {
+            foreach (var h in s.Community.Helpers)
+            {
+                if (h.Phase != "waiting") continue;
+                h.Departed = true;
+                if (to == GuideArea && h.OtherBoots >= 2) h.Phase = "ready";
+            }
+        }
+
+        /// <summary>The helper's guide visit to play now, or null. It needs Bootman in the Rear lot, no donation request in
+        /// the way, and two parked violations to point at (the first two bays that have one).</summary>
+        public static CommunityHelper BeginGuide(GameState s)
+        {
+            if (Current(s) != null || s.Area != GuideArea) return null;
+            var h = s.Community.Helpers.FirstOrDefault(x => x.Phase == "guiding" || x.Phase == "ready");
+            if (h == null) return null;
+            if (h.Phase == "ready")
+            {
+                var targets = s.JobsIn(GuideArea).Where(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j)?.Eligible == true).Take(2).ToList();
+                if (targets.Count < 2) return null;
+                h.Targets = targets.Select(j => new HelperTarget { SlotId = j.SlotId, Serial = j.Vehicle.Serial }).ToList();
+                h.Phase = "guiding"; h.Stage = "emerge"; h.Elapsed = 0; s.Revision++;
+            }
+            return h;
+        }
+
+        public static bool UpdateGuide(GameState s, int id, string stage, float elapsed)
+        {
+            var h = s.Community.Helpers.FirstOrDefault(x => x.Id == id && x.Phase == "guiding"); int index = Array.IndexOf(GuideStages, stage), old = h == null ? -1 : Array.IndexOf(GuideStages, h.Stage);
+            if (h == null || index < 0 || index < old || float.IsNaN(elapsed) || float.IsInfinity(elapsed) || elapsed < 0) return false;
+            if (index != old) s.Revision++;
+            h.Stage = stage; h.Elapsed = Math.Min(elapsed, 30);
+            return true;
+        }
+
+        public static bool FinishGuide(GameState s, int id)
+        {
+            var h = s.Community.Helpers.FirstOrDefault(x => x.Id == id && x.Phase == "guiding"); if (h == null || h.Stage != "leave") return false;
+            s.Community.Helpers.Remove(h); s.Community.Completed++; s.Revision++; return true;
         }
 
         public static CommunityRequest Current(GameState s) => s.Community.Requests.Count > 0 ? s.Community.Requests[0] : null;
@@ -100,7 +147,16 @@ namespace Bootman.Domain
                 if (e.Choice != "" && e.Choice != "yes" && e.Choice != "no" || stage <= 2 && e.Choice != "" || e.Stage == "blessing" && e.Choice != "yes" || e.Stage == "leave" && e.Choice == "") return "community choice";
             }
             var helpers = new HashSet<int>();
-            foreach (var h in c.Helpers) if (h == null || h.Id < 1 || h.Id > c.TotalBooted || !helpers.Add(h.Id) || h.Phase != "waiting" || h.OtherBoots < 0) return "community helper";
+            foreach (var h in c.Helpers)
+            {
+                if (h == null || h.Id < 1 || h.Id > c.TotalBooted || !helpers.Add(h.Id) || Areas.Get(h.OriginArea) == null || h.OtherBoots < 0 || h.Targets == null) return "community helper";
+                if (h.Phase != "waiting" && h.Phase != "ready" && h.Phase != "guiding" || Array.IndexOf(GuideStages, h.Stage) < 0 || !(h.Elapsed >= 0 && h.Elapsed <= 30)) return "community helper";
+                if (h.Phase != "waiting" && (!h.Departed || h.OtherBoots < 2)) return "community helper";
+                // The cars he points at must still be there: once guiding starts they are parked violations in the Rear lot.
+                if (h.Phase == "guiding" && (h.Targets.Count != 2 || h.Targets[0] == null || h.Targets[1] == null || h.Targets[0].SlotId == h.Targets[1].SlotId ||
+                    h.Targets.Any(t => !(s.Job(t.SlotId) is Job j && Lots.AreaOf(t.SlotId) == GuideArea && j.Vehicle.Serial == t.Serial && j.Status == JobStatus.Parked)))) return "community guide";
+                if (h.Phase != "guiding" && h.Targets.Count != 0) return "community guide";
+            }
             if (c.Donated != (c.Helpers.Count + c.Completed) * Donation) return "community ledger";
             return null;
         }

@@ -200,6 +200,23 @@ namespace Bootman.Domain
             return r;
         }
 
+        /// <summary>The paid helper's visit in the Rear lot (he points out two violations), or null. Presentation reports
+        /// stages with GuideUpdate and ends it with GuideFinish.</summary>
+        public CommunityHelper GuideBegin() { long rev = S.Revision; var h = Community.BeginGuide(S); Done(S.Revision != rev); return h; }
+        public bool GuideUpdate(int id, string stage, float elapsed) => Done(Community.UpdateGuide(S, id, stage, elapsed));
+        public bool GuideFinish(int id) => Done(Community.FinishGuide(S, id));
+
+        // ------------------------------------------------------------------ planter cleanup
+
+        /// <summary>Call when the detouring (every tenth) driver kicks a planter. True when a cleanup was scheduled.</summary>
+        public bool KickPlanter(string carId, string planterId) { long rev = S.Revision; bool scheduled = Maintenance.RecordKick(S, carId, planterId); Done(S.Revision != rev); return scheduled; }
+        /// <summary>Planters to draw knocked over (stage "mess" or mid-cleanup) or signed, for a lot.</summary>
+        public List<PlanterEvent> Planters(string area = null) => S.Maintenance.Items.Where(e => e.Area == (area ?? S.Area)).ToList();
+        /// <summary>The caretaker's cleanup to play in this lot now, or null.</summary>
+        public PlanterEvent CleanupBegin() { long rev = S.Revision; var e = Maintenance.Begin(S); Done(S.Revision != rev); return e; }
+        public bool CleanupUpdate(int id, string stage, float elapsed) => Done(Maintenance.Update(S, id, stage, elapsed));
+        public bool CleanupFinish(int id) => Done(Maintenance.Finish(S, id));
+
         public bool CanDonate { get { var r = Community.Current(S); return r != null && r.Stage == "asking" && S.Credits >= Community.Donation; } }
         public bool Donate(bool yes, string operationId = null) => Done(Community.ChooseDonation(S, yes, Op("donate", operationId)));
         public int DonatedTotal => S.Community.Donated;
