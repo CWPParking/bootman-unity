@@ -26,16 +26,21 @@ namespace Bootman.Game
             Shapes.Box("Belt", _hips, new Vector3(0, .1f, 0), new Vector3(.37f, .05f, .23f), navy);
             _torso = Shapes.Node("Torso", _hips, new Vector3(0, .1f, 0)).transform;
             Shapes.Box("Chest", _torso, new Vector3(0, .3f, 0), new Vector3(.42f, .56f, .24f), jersey);
-            new DotSign("JerseyName", _torso, new Vector3(0, .42f, .125f), "BOOTMAN", Mats.Hex("#16233f"), .06f, .36f, 180, false, 4);
+            new DotSign("JerseyName", _torso, new Vector3(0, .42f, .125f), "BOOTMAN", Mats.Hex("#16233f"), .1f, .4f, 180, false, 4);
             _head = Shapes.Node("Head", _torso, new Vector3(0, .7f, 0)).transform;
             Shapes.Ball("Skull", _head, Vector3.zero, Vector3.one * .23f, skin);
             Shapes.Ball("Cap", _head, new Vector3(0, .05f, 0), new Vector3(.245f, .17f, .245f), navy);
             Shapes.Box("Bill", _head, new Vector3(0, .05f, .14f), new Vector3(.2f, .025f, .14f), navy);
             _shoulderR = Arm("R", -.26f, jersey, skin, out _elbowR, out var hand); Hand = hand;
+            // oversized so the batter can pick the ball up in his hand from 60 feet
+            _held = Shapes.Ball("HeldBall", hand, new Vector3(0, -.07f, 0), Vector3.one * .13f, Mats.Get(new Color(1f, 1f, .97f), .2f, false, true));
             _shoulderL = Arm("L", .26f, jersey, skin, out _elbowL, out var gloveHand);
             Shapes.Ball("Glove", gloveHand, Vector3.zero, new Vector3(.17f, .2f, .12f), glove);
             _hipL = Leg("L", .11f, pants, navy, out _kneeL); _hipR = Leg("R", -.11f, pants, navy, out _kneeR);
         }
+
+        readonly GameObject _held;
+        public void ShowBall(bool on) { if (_held.activeSelf != on) _held.SetActive(on); }
 
         // The pitcher faces home with a 180 degree yaw, so his right side is at local -X.
         Transform Arm(string side, float x, Material sleeve, Material skin, out Transform elbow, out Transform hand)

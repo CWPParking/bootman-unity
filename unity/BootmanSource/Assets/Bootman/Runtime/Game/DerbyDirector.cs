@@ -478,10 +478,10 @@ namespace Bootman.Game
             for (int i = 0; i < TrailPoints; i++) _trailPts[i] = transform.TransformPoint(FlightPoint(s, u * i / (TrailPoints - 1f), _contact));
             _trailLine.positionCount = TrailPoints; _trailLine.SetPositions(_trailPts);
             float far = (FlightPoint(s, u, _contact) - _contact).magnitude;
-            _trailLine.startWidth = .03f; _trailLine.endWidth = .06f + far * .008f;
+            _trailLine.startWidth = .035f; _trailLine.endWidth = .07f + far * .011f;
             // once the ball is down the trail fades out, so it is gone before the next pitch
             float fade = u < 1 ? 1 : Mathf.Clamp01(1 - (SinceContact - HitStop - FlightSeconds) / .45f);
-            _trailLine.startColor = new Color(1f, .78f, .2f, .5f * fade); _trailLine.endColor = new Color(1f, .93f, .6f, 1f * fade);
+            _trailLine.startColor = new Color(1f, .7f, .08f, .7f * fade); _trailLine.endColor = new Color(1f, .8f, .15f, 1f * fade);
         }
 
         /// <summary>Timing cue at the plate, as in the web game: the contact ring turns green and bold while a swing would
@@ -521,6 +521,7 @@ namespace Bootman.Game
             bool watching = Flying; float yaw = 0;
             if (watching) { var to = _ball.localPosition - _pitcher.Root.localPosition; yaw = Mathf.Atan2(-to.x, -to.z) * Mathf.Rad2Deg; }
             _pitcher.Pose(wind, throwPhase, yaw, watching, dt);
+            _pitcher.ShowBall(stage == DerbyPitchStage.Set || stage == DerbyPitchStage.Windup && !_g.Released);
         }
 
         void UpdateCamera(float dt)
