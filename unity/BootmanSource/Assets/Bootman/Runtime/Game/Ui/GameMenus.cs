@@ -42,6 +42,7 @@ namespace Bootman.Game.Ui
         readonly Dictionary<MenuScreen, Button> _tools = new Dictionary<MenuScreen, Button>();
         readonly Dictionary<MenuScreen, VisualElement> _badges = new Dictionary<MenuScreen, VisualElement>();
         readonly List<Action> _live = new List<Action>();   // per-frame updaters of the open screen (timers, progress bars)
+        ScrollView _scroll; Label _more;
         string _gearOwner = EquipmentRules.Bootman; long _seenRevision = -1; float _nextTick;
 
         public VisualElement Toolbar => _toolbar;
@@ -69,7 +70,7 @@ namespace Bootman.Game.Ui
 
             // Modal: dimmed backdrop, one card with header, scrolling body
             _modal = Hud.S(new VisualElement { name = "menu-modal" }, s => { s.position = Position.Absolute; s.left = 0; s.right = 0; s.top = 0; s.bottom = 0; s.backgroundColor = new Color(0, 0, 0, .55f); s.alignItems = Align.Center; s.justifyContent = Justify.Center; s.display = DisplayStyle.None; });
-            var card = Hud.S(new VisualElement { name = "menu-card" }, s => { s.backgroundColor = Navy; Hud.Radius(s, 18); Hud.Border(s, 2, Teal); Hud.Pad(s, 12, 14); s.width = Length.Percent(94); s.maxWidth = 520; s.height = Length.Percent(76); });
+            var card = Hud.S(new VisualElement { name = "menu-card" }, s => { s.backgroundColor = Navy; Hud.Radius(s, 18); Hud.Border(s, 2, Teal); Hud.Pad(s, 12, 14); s.width = Length.Percent(94); s.maxWidth = 520; s.height = Length.Percent(74); s.marginBottom = 28; });
             var head = Hud.S(new VisualElement(), s => { s.flexDirection = FlexDirection.Row; s.alignItems = Align.Center; s.marginBottom = 8; s.flexShrink = 0; });
             _title = Hud.L("", 22, Gold, true); _title.style.flexGrow = 1;
             _wallet = Hud.L("", 14, Cream, true);
@@ -80,7 +81,10 @@ namespace Bootman.Game.Ui
             var scroll = new ScrollView(ScrollViewMode.Vertical) { name = "menu-scroll" }; scroll.style.flexGrow = 1;
             // Drag to scroll; Unity's default grey scrollbar is hidden because it clashes with the navy theme
             scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden; scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            _body = scroll.contentContainer; _body.style.paddingBottom = 18; card.Add(scroll);
+            _scroll = scroll; _body = scroll.contentContainer; _body.style.paddingBottom = 18; card.Add(scroll);
+            // With the scrollbar hidden, say plainly when there is more below
+            _more = Hud.S(Hud.L("SCROLL FOR MORE", 11, Gold, true), s => { s.unityTextAlign = TextAnchor.MiddleCenter; s.marginTop = 4; s.flexShrink = 0; s.backgroundColor = Deep; Hud.Radius(s, 8); Hud.Pad(s, 3, 8); s.alignSelf = Align.Center; s.visibility = Visibility.Hidden; });
+            _more.name = "menu-more"; _more.pickingMode = PickingMode.Ignore; card.Add(_more);
             _modal.Add(card); _root.Add(_modal);
             _modal.RegisterCallback<PointerDownEvent>(e => { if (e.target == _modal) Close(); }); // tap outside the card closes
             UpdateBadges();
@@ -113,6 +117,8 @@ namespace Bootman.Game.Ui
             UpdateBadges();
             if (!IsOpen) return;
             if (s.Revision != _seenRevision) Rebuild(); else foreach (var f in _live) f();
+            float hidden = _body.layout.height - _scroll.contentViewport.layout.height - _scroll.scrollOffset.y;
+            _more.style.visibility = hidden > 6 ? Visibility.Visible : Visibility.Hidden;
             _wallet.text = MenuText.Credits(s.Credits);
         }
 
