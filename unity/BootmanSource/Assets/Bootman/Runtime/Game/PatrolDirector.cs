@@ -83,6 +83,15 @@ namespace Bootman.Game
         /// <summary>Collects at the normal fee; a customer's story (one in four) is answered "no" so tests stay deterministic.</summary>
         public void TestCollect(string id) { _selected = id; DoCollect(id); if (Appeals.Pending(_s.Job(id)?.Customer) && Appeals.Answer(_s, id, false)) DoCollect(id); }
         public void TestCrash(string id) { _selected = id; DoCrash(id); }
+        /// <summary>Repaints a parked car (e.g. VehicleLooks.Black) so a test or screenshot can put that paint in frame.</summary>
+        public bool TestPaint(string id, int colorIndex)
+        {
+            var job = _s.Job(id);
+            if (job == null || job.Status == JobStatus.Vacant || colorIndex < 0 || colorIndex >= VehicleLooks.ColorHex.Length || _animating.Contains(job.Vehicle.Serial)) return false;
+            job.Vehicle.ColorIndex = colorIndex; _s.Revision++;
+            if (_cars.TryGetValue(job.Vehicle.Serial, out var view)) { if (view) Destroy(view.gameObject); _cars.Remove(job.Vehicle.Serial); } // rebuilt by SyncCars this frame
+            return true;
+        }
         public void TestUseStore(ISaveStore store) => _store = store;
         public BeerPongDirector TestOpenBeerPong() { OpenBeerPong(); return _mini as BeerPongDirector; }
         public BeerPongDirector BeerPong => _mini as BeerPongDirector;
