@@ -198,6 +198,8 @@ namespace Bootman.Game
         }
 
         /// <summary>Hides the whole patrol HUD (while a mini game owns the screen).</summary>
+        /// <summary>The HUD's UI Toolkit root, for screens layered on the patrol HUD (GameMenus).</summary>
+        public VisualElement Root => _root;
         public void SetVisible(bool on) { _root.style.display = on ? DisplayStyle.Flex : DisplayStyle.None; }
 
         public void HideSheet() { _sheet.style.display = DisplayStyle.None; _sheetKey = null; }

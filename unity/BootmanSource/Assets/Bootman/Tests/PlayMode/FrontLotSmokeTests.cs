@@ -122,6 +122,23 @@ namespace Bootman.Tests
             Assert.AreEqual(375, reloaded.Credits);
             Assert.AreEqual(1, reloaded.Paid);
             Assert.AreEqual(1, d.GetComponentsInChildren<PersonView>().Count(p => p.name == "Bootman"), "one Bootman");
+
+            // Menu screens (shop, gear, Alex, phone, today, settings): each opens over the patrol, blocks it, and closes.
+            var menus = d.Menus;
+            Assert.IsNotNull(menus, "menus wired into the patrol HUD");
+            Assert.IsNotNull(menus.Toolbar.Q("menu-shop"), "toolbar has a SHOP button");
+            foreach (Bootman.Game.Ui.MenuScreen screen in System.Enum.GetValues(typeof(Bootman.Game.Ui.MenuScreen)))
+            {
+                menus.Open(screen);
+                Assert.IsTrue(menus.IsOpen, screen + " opens");
+                yield return null;
+                yield return Shot("09-menu-" + screen.ToString().ToLowerInvariant());
+                menus.Close();
+                Assert.IsFalse(menus.IsOpen, screen + " closes");
+            }
+            var before = s.Credits;
+            yield return null;
+            Assert.AreEqual(before, s.Credits, "opening menus changes nothing by itself");
         }
     }
 }

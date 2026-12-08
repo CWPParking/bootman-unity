@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Bootman.Contracts;
 using Bootman.Domain;
+using Bootman.Game.Ui;
 using UnityEngine;
 
 namespace Bootman.Game
@@ -59,9 +60,11 @@ namespace Bootman.Game
             _selectRing.SetActive(false);
             SetupCamera();
             _hud = Hud.Create(transform);
+            _menus = new GameMenus(_hud.Root, new MenuContext { State = () => _s, NowMs = () => NowMs, Changed = () => { if (_mode == Mode.Playing) Save(); }, Toast = (t, c) => _hud.Toast(t, c, 3f) });
+            _menus.SetVisible(false);
             _hud.WorldTapped += OnWorldTapped;
-            _hud.WorldDragged += d => { if (_mode == Mode.Playing && !_hud.OverlayVisible) _patrolCam?.Pan(d); };
-            _hud.WorldZoomed += z => { if (_mode == Mode.Playing && !_hud.OverlayVisible) _patrolCam?.Zoom(z); };
+            _hud.WorldDragged += d => { if (_mode == Mode.Playing && !Blocked) _patrolCam?.Pan(d); };
+            _hud.WorldZoomed += z => { if (_mode == Mode.Playing && !Blocked) _patrolCam?.Zoom(z); };
             _hud.ViewToggled += () => { if (_mode == Mode.Playing) _patrolCam?.ToggleOverview(); };
             _hud.BeerPongRequested += OpenBeerPong;
             _hud.DerbyRequested += OpenDerby;
@@ -146,7 +149,7 @@ namespace Bootman.Game
 
         void ShowLanding(bool hasSave, string note)
         {
-            _mode = Mode.Landing; _selected = null; _hud.SetGameplayVisible(false);
+            _mode = Mode.Landing; _selected = null; _hud.SetGameplayVisible(false); _menus?.SetVisible(false);
             var st = PatrolEngine.Stats(_s);
             string summary = hasSave
                 ? $"Level {_s.Level} · {Rules.FormatCredits(_s.Credits)} credits · {_s.Paid} paid collections · {st.Ready} boots in the trunk"
@@ -163,7 +166,7 @@ namespace Bootman.Game
             }
             PatrolEngine.StartShift(_s);
             Save();
-            _hud.HideLanding(); _hud.SetGameplayVisible(true);
+            _hud.HideLanding(); _hud.SetGameplayVisible(true); _menus.SetVisible(true);
             _mode = Mode.Playing; _patrolCam ??= new PatrolCamera(_cam); _patrolCam.EnterPatrol(_bootman.transform.position);
             _hud.Toast(fresh ? "Shift started. Tap a car to inspect it." : "Welcome back. Your shift continues.");
         }
@@ -206,7 +209,7 @@ namespace Bootman.Game
             else
             {
                 UpdateWorkCamera();
-                if (!_hud.OverlayVisible)
+                if (!Blocked)
                 {
                     var ready = PatrolEngine.Tick(_s, Time.deltaTime, _rng); // Unity caps deltaTime, so no background farming
                     foreach (var id in ready)
@@ -229,11 +232,16 @@ namespace Bootman.Game
             UpdateDrivers();
             if (!_busy && _stow == null) _bootman.Pose(0, 0, 0, 0, 0, Time.deltaTime);
             _van.ShowReady(Mathf.Clamp(PatrolEngine.Stats(_s).Ready + _awaitingPickup - _notYetStowed, 0, Rules.Capacity));
-            if (_mode == Mode.Playing) { UpdateHud(); UpdateChips(); }
+            if (_mode == Mode.Playing) { UpdateHud(); UpdateChips(); _menus.Tick(); }
         }
         PatrolCamera _patrolCam;
         float _upgradeTimer;
         /// <summary>Real wall-clock time for upgrade and energy-drink timers (never the pausable game clock).</summary>
+        GameMenus _menus;
+        /// <summary>A modal is up (sheet overlay or menu screen): no taps, camera gestures or patrol tick.</summary>
+        bool Blocked => _hud.OverlayVisible || (_menus != null && _menus.IsOpen);
+        public GameMenus Menus => _menus;
+
         static long NowMs => System.DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         // Work camera (as in the web game's work-camera.js): the patrol camera follows Bootman, and while he installs or
@@ -264,9 +272,9 @@ namespace Bootman.Game
         /// patrol is frozen meanwhile and resumes exactly as it was.</summary>
         void OpenMiniGame(System.Func<IMiniGameHost, MonoBehaviour> open)
         {
-            if (_mini != null || _mode != Mode.Playing || _hud.OverlayVisible) return;
+            if (_mini != null || _mode != Mode.Playing || Blocked) return;
             Save(); _selected = null; _selectRing.SetActive(false); _hud.HideSheet();
-            _cam.enabled = false; _sun.enabled = false; _hud.SetVisible(false);
+            _cam.enabled = false; _sun.enabled = false; _hud.SetVisible(false); _menus.SetVisible(false);
             _mini = open(new PatrolMiniGameHost(this));
         }
 
@@ -289,7 +297,7 @@ namespace Bootman.Game
         {
             if (_mini == null) return;
             Destroy(_mini.gameObject); _mini = null; // releases its pause token; timeScale returns to normal
-            _cam.enabled = true; _sun.enabled = true; _hud.SetVisible(true);
+            _cam.enabled = true; _sun.enabled = true; _hud.SetVisible(true); _menus.SetVisible(true);
             var summary = result != null && result.Outcome == MiniGameOutcome.Finished && !string.IsNullOrEmpty(result.Summary) ? result.Summary + ". " : "";
             _hud.Toast(summary + "Back on patrol. Nothing moved while you were away.", Hud.Cream, 3f);
         }
@@ -298,9 +306,10 @@ namespace Bootman.Game
 
         void ShowShiftEnd()
         {
+            _menus.SetVisible(false);
             _hud.ShowOverlay("Shift complete",
                 $"Paid collections: {_s.Paid} · Credits: {Rules.FormatCredits(_s.Credits)}. Booted cars keep their boots and calls until your next shift.",
-                new SheetButton { Label = "START NEXT SHIFT", Style = ButtonStyle.Gold, OnClick = () => { PatrolEngine.StartShift(_s); _s.Revision++; Save(); _hud.HideOverlay(); } },
+                new SheetButton { Label = "START NEXT SHIFT", Style = ButtonStyle.Gold, OnClick = () => { PatrolEngine.StartShift(_s); _s.Revision++; Save(); _hud.HideOverlay(); _menus.SetVisible(true); } },
                 new SheetButton { Label = "BACK TO TITLE", Style = ButtonStyle.Secondary, OnClick = () => { _hud.HideOverlay(); Save(); ShowLanding(true, null); } });
         }
 
@@ -419,7 +428,7 @@ namespace Bootman.Game
 
         void OnWorldTapped(Vector2 screen)
         {
-            if (_mode != Mode.Playing || _hud.OverlayVisible) return;
+            if (_mode != Mode.Playing || Blocked) return;
             var ray = _cam.ScreenPointToRay(screen);
             if (Physics.Raycast(ray, out var hit, 500f))
             {
