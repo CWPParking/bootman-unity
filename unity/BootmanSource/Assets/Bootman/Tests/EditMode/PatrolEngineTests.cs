@@ -210,7 +210,7 @@ namespace Bootman.Tests
             Assert.IsNotNull(PatrolEngine.Validate(t), "more than eight boots deployed");
             t = PatrolEngine.Fresh(); t.Jobs[1].Vehicle.Serial = t.Jobs[0].Vehicle.Serial; Assert.IsNotNull(PatrolEngine.Validate(t), "duplicate serial");
             t = PatrolEngine.Fresh(); t.Remaining = -1; Assert.IsNotNull(PatrolEngine.Validate(t));
-            t = PatrolEngine.Fresh(); t.Paid = 25; t.NextCustomer = 26; t.Credits = 300 + 25 * 75 + 20; t.TipsTotal = 20; t.Level = 1; Assert.IsNotNull(PatrolEngine.Validate(t), "level must match collections");
+            t = PatrolEngine.Fresh(); t.Paid = 25; t.NextCustomer = 26; t.Community.TotalBooted = 25; t.Credits = 300 + 25 * 75 + 20; t.TipsTotal = 20; t.Level = 1; Assert.IsNotNull(PatrolEngine.Validate(t), "level must match collections");
             t.Level = 2; Assert.IsNull(PatrolEngine.Validate(t));
             t.NextCustomer = 20; Assert.IsNotNull(PatrolEngine.Validate(t), "more paid collections than customers served");
         }

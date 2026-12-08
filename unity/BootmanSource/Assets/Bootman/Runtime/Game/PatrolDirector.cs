@@ -573,7 +573,7 @@ namespace Bootman.Game
             if (_busy) return;
             var job = _s.Job(id); var vehicle = job.Vehicle.Clone();
             var speed = ShopRules.Speed(_s, SpeedKind.Installation); // read before the commit uses up an energy-boost job
-            if (!PatrolEngine.Install(_s, id, "install-" + vehicle.Serial)) return;
+            if (!PatrolEngine.Install(_s, id, "install-" + vehicle.Serial, DailyBoots.Key(System.DateTime.Now))) return;
             Save(); // committed: two boots have left stock
             StartCoroutine(InstallRoutine(id, vehicle, speed));
         }

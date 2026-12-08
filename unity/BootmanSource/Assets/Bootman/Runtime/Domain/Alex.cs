@@ -130,7 +130,7 @@ namespace Bootman.Domain
         }
 
         /// <summary>Bootman's answer. "Yes" on a verified violation makes Alex boot it; anything else becomes coaching.</summary>
-        public static AlexAnswer Answer(GameState s, bool yes, string operationId = null)
+        public static AlexAnswer Answer(GameState s, bool yes, string operationId = null, string dayKey = null)
         {
             var r = s.Rookie; var p = r.Pending;
             if (!r.Hired || !p.Present || p.Stage != AlexStage.Question) return new AlexAnswer { Reason = "unavailable" };
@@ -145,7 +145,7 @@ namespace Bootman.Domain
                 return new AlexAnswer { Ok = true, SlotId = p.SlotId };
             }
             if (BootStock(s).Ready < Rules.BootsPerCar) return new AlexAnswer { Reason = "boots" };
-            if (PatrolEngine.IsReplay(s, operationId) || !PatrolEngine.InstallForAlex(s, p.SlotId)) return new AlexAnswer { Reason = "unavailable" };
+            if (PatrolEngine.IsReplay(s, operationId) || !PatrolEngine.InstallForAlex(s, p.SlotId, dayKey)) return new AlexAnswer { Reason = "unavailable" };
             p.Stage = AlexStage.Waiting;
             PatrolEngine.Commit(s, operationId);
             return new AlexAnswer { Ok = true, Booted = true, SlotId = p.SlotId };

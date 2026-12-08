@@ -54,7 +54,7 @@ namespace Bootman.Domain
 
         /// <summary>What the wallet must hold: starting credits + verified grants + earnings - everything spent.</summary>
         public static int ExpectedCredits(GameState s) => Rules.StartingCredits + s.FastPass.Funding + Earned(s)
-            - s.Rookie.InvestCost - ShopRules.Spending(s.Shop) - s.Equipment.Spent;
+            - s.Rookie.InvestCost - ShopRules.Spending(s.Shop) - s.Equipment.Spent - s.Community.Donated;
 
         public const int OperationMemory = 100;
 
@@ -83,34 +83,36 @@ namespace Bootman.Domain
         }
 
         /// <summary>Commits the boot installation (two driver-side boots leave stock now).</summary>
-        public static bool Install(GameState s, string id, string operationId = null)
+        /// <param name="dayKey">The player's local date (DailyBoots.Key) for the daily tally; optional.</param>
+        public static bool Install(GameState s, string id, string operationId = null, string dayKey = null)
         {
             if (!CanInstall(s, id, out _)) return false;
             var job = s.Job(id);
             job.Worker = ""; job.BootOwner = "";
             ShopRules.ConsumeEnergyJob(s, SpeedKind.Installation);
-            BootJob(s, job);
+            BootJob(s, job, dayKey);
             Commit(s, operationId);
             return true;
         }
 
-        static void BootJob(GameState s, Job job)
+        static void BootJob(GameState s, Job job, string dayKey)
         {
             job.Status = JobStatus.Booted;
             job.Customer = new Customer();
             job.Wait = s.Paid == 0 ? Rules.FirstCallWait : Rules.CallWait;
             s.TrafficWait = 0;
+            Community.RecordBoot(s); DailyBoots.Record(s, dayKey);
         }
 
         /// <summary>Alex boots the car he asked about, using two of his own boots (answerRookie → install, worker 'alex').</summary>
-        internal static bool InstallForAlex(GameState s, string id)
+        internal static bool InstallForAlex(GameState s, string id, string dayKey = null)
         {
             var job = s.Job(id); var p = s.Rookie.Pending;
             if (!s.Rookie.Hired || !p.Present || p.SlotId != id || p.Stage != AlexStage.Question || job == null || p.Serial != job.Vehicle.Serial) return false;
             if (job.Status != JobStatus.Parked || !job.Inspected || ArrivalTarget(s, id) || Profile(job)?.Eligible != true) return false;
             if (Alex.BootStock(s).Ready < Rules.BootsPerCar) return false;
             job.Worker = Alex.Id; job.BootOwner = Alex.Id;
-            BootJob(s, job);
+            BootJob(s, job, dayKey);
             return true;
         }
 
@@ -154,6 +156,7 @@ namespace Bootman.Domain
             var ready = new List<string>();
             if (!s.Started || s.Remaining <= 0 || !(seconds > 0)) return ready;
             float elapsed = Math.Min(seconds, s.Remaining);
+            Community.Schedule(s, rng);
             foreach (var job in s.Jobs)
             {
                 if (job.Status != JobStatus.Booted) continue;
@@ -372,11 +375,13 @@ namespace Bootman.Domain
         {
             if (s == null || s.Schema < 1 || s.Schema > Rules.SaveSchema) return false;
             s.Mercy ??= new MercyState(); s.RivalQueue ??= new List<RivalEvent>(); s.RecentOperations ??= new List<string>();
+            s.Boredom ??= new BoredomState(); DailyBoots.Clean(s);
             if (s.Schema == 1) { s.RivalsCompleted = Math.Max(0, s.Paid) / Rival.Every; s.RivalQueue.Clear(); } // visits missed by the prototype count as done
             if (s.Jobs != null) foreach (var j in s.Jobs) if (j?.Customer != null) j.Customer.Appeal ??= new CustomerAppeal();
             s.Shop ??= new ShopState(); s.Rookie ??= new RookieState(); s.UpgradeRewards ??= new UpgradeRewards(); s.FastPass ??= new FastPassState();
             if (s.Equipment == null || s.Equipment.Entries == null || s.Equipment.Entries.Count == 0) s.Equipment = EquipmentRules.Fresh();
             if (s.Jobs != null) foreach (var j in s.Jobs) if (j != null) { j.Worker ??= ""; j.BootOwner ??= ""; }
+            if (s.Jobs != null && s.Jobs.All(j => j != null) && (s.Community == null || s.Schema == 1)) s.Community = new CommunityState { TotalBooted = Community.TotalBooted(s) };
             s.Schema = Rules.SaveSchema;
             return true;
         }
@@ -392,7 +397,7 @@ namespace Bootman.Domain
             if (s.Level != ShopRules.LevelFor(s)) return "level";
             if (s.RepairsPaid < 0 || s.RepairsPaid > s.Paid || s.RepairsPaid > s.NextCustomer / Rules.CrashEvery) return "repairs";
             if (s.RecentOperations.Count > OperationMemory || s.RecentOperations.Any(o => o == null)) return "operations";
-            var part = ShopRules.Validate(s) ?? Alex.Validate(s) ?? EquipmentRules.Validate(s) ?? Appeals.Validate(s) ?? Rival.Validate(s);
+            var part = ShopRules.Validate(s) ?? Alex.Validate(s) ?? EquipmentRules.Validate(s) ?? Appeals.Validate(s) ?? Rival.Validate(s) ?? Community.Validate(s) ?? Boredom.Validate(s);
             if (part != null) return part;
             // The wallet is fully derived from recorded work, grants and purchases; any mismatch is tampering.
             if (s.Credits != ExpectedCredits(s)) return "ledger";
