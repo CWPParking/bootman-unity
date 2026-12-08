@@ -8,14 +8,16 @@ namespace Bootman.Game.Ui
 {
     public enum MenuScreen { Shop, Gear, Alex, Phone, Today, Settings }
 
-    /// <summary>What the menus need from the patrol. Every purchase or choice goes straight to the domain rules
-    /// (ShopRules, EquipmentRules, Alex, Community); the menus hold no game state of their own.</summary>
+    /// <summary>What the menus need from the patrol. The menus only read State; every purchase or choice goes through
+    /// PatrolDirector.Commands (PatrolCommands), which runs the rule, saves and raises Changed.</summary>
     public sealed class MenuContext
     {
         public Func<GameState> State;
+        /// <summary>PatrolDirector.Commands: the only way the menus change anything.</summary>
+        public PatrolCommands Commands;
         /// <summary>Real wall-clock milliseconds (upgrade and energy-drink timers), never the pausable game clock.</summary>
         public Func<long> NowMs = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        /// <summary>Called after any committed change so the patrol can save and refresh its HUD.</summary>
+        /// <summary>Optional: called after a successful action (Commands has already saved) so the HUD can refresh.</summary>
         public Action Changed;
         public Action<string, Color> Toast;
         public Func<string> Area = () => FrontLot.AreaId;
@@ -193,8 +195,8 @@ namespace Bootman.Game.Ui
 
         void Buy(string id)
         {
-            var s = S; var r = ShopRules.Purchase(s, id, _ctx.NowMs(), _ctx.Area(), "shop:" + id + ":" + s.Revision);
-            if (r.Ok) Done(r.Item.Name + " bought.", Gold);
+            var r = _ctx.Commands.Buy(id, _ctx.Area(), "shop:" + id + ":" + S.Revision);
+            if (r.Ok) Done(ShopRules.Item(id).Name + " bought.", Gold);
             else Refuse(MenuText.ShopReason(r.Reason, ShopRules.Item(id), r.NextAt > 0 ? r.NextAt - _ctx.NowMs() : 0));
         }
 
@@ -236,8 +238,8 @@ namespace Bootman.Game.Ui
             if (!ownsDecal) Btn(dc, "BUY DECAL", ButtonStyle.Primary, s.Credits >= decal.Price, () => Buy("decal"));
             else
             {
-                var opts = new List<(string, bool, Action)> { ("OFF", !s.Shop.Decal, () => { if (ShopRules.EquipDecal(S, false)) Done("Decal removed."); }) };
-                foreach (var col in ShopRules.DecalColors) { string cc = col; opts.Add((cc.ToUpperInvariant(), s.Shop.Decal && s.Shop.DecalColor == cc, () => { if (ShopRules.EquipDecal(S, true, cc)) Done("Decal set to " + cc + "."); })); }
+                var opts = new List<(string, bool, Action)> { ("OFF", !s.Shop.Decal, () => { if (_ctx.Commands.SetDecal(false)) Done("Decal removed."); }) };
+                foreach (var col in ShopRules.DecalColors) { string cc = col; opts.Add((cc.ToUpperInvariant(), s.Shop.Decal && s.Shop.DecalColor == cc, () => { if (_ctx.Commands.SetDecal(true, cc)) Done("Decal set to " + cc + "."); })); }
                 Choices(dc, opts);
             }
 
@@ -279,7 +281,7 @@ namespace Bootman.Game.Ui
                 {
                     Btn(c, "BUY FOR " + MenuText.Credits(st.PurchasePrice).ToUpperInvariant(), ButtonStyle.Primary, st.CanBuy, () =>
                     {
-                        var r = EquipmentRules.Purchase(S, owner, id, _ctx.NowMs(), "gear-buy:" + owner + ":" + id + ":" + S.Revision);
+                        var r = _ctx.Commands.BuyEquipment(owner, id, "gear-buy:" + owner + ":" + id + ":" + S.Revision);
                         if (r.Ok) Done(item.Name + " bought.", Gold); else Refuse(r.Reason == "credits" ? "Not enough credits yet." : r.Reason == "hire" ? "Hire Alex first." : "Not available right now.");
                     });
                     continue;
@@ -301,7 +303,7 @@ namespace Bootman.Game.Ui
                 if (!st.CanUpgrade) Note(c, MenuText.GearReason(st), Muted);
                 Btn(c, "UPGRADE FOR " + MenuText.Credits(st.UpgradePrice).ToUpperInvariant(), ButtonStyle.Gold, st.CanUpgrade, () =>
                 {
-                    var r = EquipmentRules.StartUpgrade(S, owner, id, _ctx.NowMs(), "gear-up:" + owner + ":" + id + ":" + S.Revision);
+                    var r = _ctx.Commands.UpgradeEquipment(owner, id, "gear-up:" + owner + ":" + id + ":" + S.Revision);
                     if (r.Ok) Done(item.Name + " upgrade started: " + MenuText.Duration(r.DurationMs) + ".", Gold);
                     else Refuse(MenuText.GearReason(EquipmentRules.Status(S, owner, id, _ctx.NowMs())));
                 });
@@ -328,7 +330,7 @@ namespace Bootman.Game.Ui
                 if (s.Credits < 0) Note(c, "Clear your debt before hiring.", Muted);
                 Btn(c, "HIRE ALEX", ButtonStyle.Gold, s.Credits >= 0, () =>
                 {
-                    if (Alex.Hire(S, "alex-hire:" + S.Revision)) Done("Alex is on the team.", Gold); else Refuse("Alex cannot be hired right now.");
+                    if (_ctx.Commands.HireAlex("alex-hire:" + S.Revision)) Done("Alex is on the team.", Gold); else Refuse("Alex cannot be hired right now.");
                 });
                 return;
             }
@@ -343,7 +345,7 @@ namespace Bootman.Game.Ui
                     if (i >= 0 && i < Alex.Excuses.Length) { Note(c, "Alex: “" + Alex.Excuses[i].Line + "”", Gold); Note(c, "Bootman: “" + Alex.Excuses[i].Reply + "”"); }
                 }
                 else Note(c, MenuText.Coaching(r.Coaching));
-                Btn(c, "GOT IT", ButtonStyle.Primary, true, () => { if (Alex.AcknowledgeReport(S)) Done("Alex is back on patrol."); });
+                Btn(c, "GOT IT", ButtonStyle.Primary, true, () => { if (_ctx.Commands.AlexCloseReport()) Done("Alex is back on patrol."); });
             }
             var status = Card("On the job", r.Pending.Present ? (r.Pending.Stage == AlexStage.Question ? "Alex is asking about a car. Answer him on the lot." : "Alex booted a car and is waiting for the driver.") : r.Help.Present ? "Alex is calling you for help." : "Alex is looking for his next car.");
             var stock = Alex.BootStock(s);
@@ -371,8 +373,8 @@ namespace Bootman.Game.Ui
             if (req != null && req.Stage == "asking")
             {
                 Btn(c, "DONATE " + MenuText.Credits(Community.Donation).ToUpperInvariant(), ButtonStyle.Gold, s.Credits >= Community.Donation, () =>
-                { if (Community.ChooseDonation(S, true, "donate:" + req.Id)) Done("Thank you. A helper will look out for your boots.", Gold); else Refuse("Not enough credits for a donation."); });
-                Btn(c, "NOT TODAY", ButtonStyle.Secondary, true, () => { if (Community.ChooseDonation(S, false, "decline:" + req.Id)) Done("Maybe next time."); });
+                { if (_ctx.Commands.Donate(true, "donate:" + req.Id)) Done("Thank you. A helper will look out for your boots.", Gold); else Refuse("Not enough credits for a donation."); });
+                Btn(c, "NOT TODAY", ButtonStyle.Secondary, true, () => { if (_ctx.Commands.Donate(false, "decline:" + req.Id)) Done("Maybe next time."); });
             }
             Stat(c, "Donated so far", MenuText.Credits(s.Community.Donated));
             Stat(c, "Helpers on your side", s.Community.Helpers.Count.ToString());
