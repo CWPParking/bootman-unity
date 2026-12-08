@@ -36,6 +36,8 @@ namespace Bootman.Game
         readonly List<Label> _chipPool = new List<Label>();
         Vector2 _downPos; bool _down;
         public event Action<Vector2> WorldTapped; // screen coordinates (origin bottom-left)
+        public event Action BeerPongRequested;
+        Button _pongButton;
 
         public static Hud Create(Transform parent)
         {
@@ -54,11 +56,11 @@ namespace Bootman.Game
             return hud;
         }
 
-        static T S<T>(T e, Action<IStyle> f) where T : VisualElement { f(e.style); return e; }
-        static Label L(string text, int size, Color c, bool bold = false) => S(new Label(text), s => { s.fontSize = size; s.color = c; if (bold) s.unityFontStyleAndWeight = FontStyle.Bold; s.whiteSpace = WhiteSpace.Normal; s.marginBottom = 0; s.marginTop = 0; s.paddingLeft = 0; s.paddingRight = 0; });
-        static void Radius(IStyle s, float r) { s.borderTopLeftRadius = r; s.borderTopRightRadius = r; s.borderBottomLeftRadius = r; s.borderBottomRightRadius = r; }
-        static void Pad(IStyle s, float v, float h) { s.paddingTop = v; s.paddingBottom = v; s.paddingLeft = h; s.paddingRight = h; }
-        static void Border(IStyle s, float w, Color c) { s.borderTopWidth = w; s.borderBottomWidth = w; s.borderLeftWidth = w; s.borderRightWidth = w; s.borderTopColor = c; s.borderBottomColor = c; s.borderLeftColor = c; s.borderRightColor = c; }
+        internal static T S<T>(T e, Action<IStyle> f) where T : VisualElement { f(e.style); return e; }
+        internal static Label L(string text, int size, Color c, bool bold = false) => S(new Label(text), s => { s.fontSize = size; s.color = c; if (bold) s.unityFontStyleAndWeight = FontStyle.Bold; s.whiteSpace = WhiteSpace.Normal; s.marginBottom = 0; s.marginTop = 0; s.paddingLeft = 0; s.paddingRight = 0; });
+        internal static void Radius(IStyle s, float r) { s.borderTopLeftRadius = r; s.borderTopRightRadius = r; s.borderBottomLeftRadius = r; s.borderBottomRightRadius = r; }
+        internal static void Pad(IStyle s, float v, float h) { s.paddingTop = v; s.paddingBottom = v; s.paddingLeft = h; s.paddingRight = h; }
+        internal static void Border(IStyle s, float w, Color c) { s.borderTopWidth = w; s.borderBottomWidth = w; s.borderLeftWidth = w; s.borderRightWidth = w; s.borderTopColor = c; s.borderBottomColor = c; s.borderLeftColor = c; s.borderRightColor = c; }
 
         void BuildTree()
         {
@@ -93,6 +95,12 @@ namespace Bootman.Game
             _credits = StatChip(top, "Credits"); _boots = StatChip(top, "Boots"); _paid = StatChip(top, "Paid"); _level = StatChip(top, "Level"); _clock = StatChip(top, "Shift");
             _root.Add(top);
 
+            // Town mini game: Red Door Tavern is next door (pauses the patrol while open)
+            _pongButton = MakeButton(new SheetButton { Label = "RED DOOR BEER PONG", Style = ButtonStyle.Danger, OnClick = () => BeerPongRequested?.Invoke() });
+            _pongButton.name = "open-beer-pong";
+            S(_pongButton, s => { s.position = Position.Absolute; s.right = 8; s.bottom = 8; s.fontSize = 12; s.minHeight = 36; Pad(s, 6, 10); s.marginTop = 0; });
+            _root.Add(_pongButton);
+
             _toastBox = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.top = 92; s.left = 0; s.right = 0; s.alignItems = Align.Center; });
             _root.Add(_toastBox);
 
@@ -120,7 +128,7 @@ namespace Bootman.Game
             var v = L("-", 14, Cream, true); c.Add(v); parent.Add(c); return v;
         }
 
-        Button MakeButton(SheetButton b)
+        internal static Button MakeButton(SheetButton b)
         {
             var btn = new Button(() => b.OnClick?.Invoke()) { text = b.Label };
             var bg = b.Style == ButtonStyle.Gold ? Gold : b.Style == ButtonStyle.Secondary ? Teal : b.Style == ButtonStyle.Danger ? Red : Green;
@@ -150,6 +158,9 @@ namespace Bootman.Game
                 _footer.Remove(_footerButton); _footerButton = nb; _footer.Add(nb);
             }
         }
+
+        /// <summary>Hides the whole patrol HUD (while a mini game owns the screen).</summary>
+        public void SetVisible(bool on) { _root.style.display = on ? DisplayStyle.Flex : DisplayStyle.None; }
 
         public void HideSheet() { _sheet.style.display = DisplayStyle.None; _sheetKey = null; }
 
@@ -270,7 +281,7 @@ namespace Bootman.Game
 
         public void SetGameplayVisible(bool on)
         {
-            foreach (var e in new[] { _chips, _footer }) e.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+            foreach (var e in new[] { _chips, _footer, _pongButton }) e.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             if (!on) HideSheet();
         }
     }

@@ -22,7 +22,7 @@ namespace Bootman.Tests
 
         // Batch mode never reaches end-of-frame, so render the camera into a texture instead (3D view only; the
         // UI Toolkit overlay is not in this capture). In an interactive editor run, capture the full screen with UI.
-        static IEnumerator Shot(string name)
+        internal static IEnumerator Shot(string name, Camera camera = null)
         {
             Directory.CreateDirectory(ShotDir);
             var path = Path.Combine(ShotDir, name + ".png");
@@ -34,7 +34,7 @@ namespace Bootman.Tests
                 yield break;
             }
             yield return null;
-            var cam = Camera.main; if (cam == null) yield break;
+            var cam = camera != null ? camera : Camera.main; if (cam == null) yield break;
             const int w = 720, h = 1280;
             var rt = new RenderTexture(w, h, 24); var prevTarget = cam.targetTexture; var prevActive = RenderTexture.active;
             cam.targetTexture = rt; cam.Render();

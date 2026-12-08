@@ -20,8 +20,10 @@ const wrap = name => onCall({ enforceAppCheck: false }, async request => {
 
 exports.setNickname = wrap('setNickname');
 exports.saveGame = wrap('saveGame');
+exports.loadGame = wrap('loadGame');
 exports.welcomeSpin = wrap('welcomeSpin');
 exports.claimGrant = wrap('claimGrant');
 exports.joinLeaderboard = wrap('joinLeaderboard');
 exports.leaveLeaderboard = wrap('leaveLeaderboard');
+exports.topLeaderboard = wrap('topLeaderboard');
 exports.reportCollections = wrap('reportCollections');

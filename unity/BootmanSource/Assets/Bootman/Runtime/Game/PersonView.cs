@@ -165,6 +165,25 @@ namespace Bootman.Game
             _head.localEulerAngles = new Vector3(kneel * 15f, 0, 0);
         }
 
+        /// <summary>Throwing stance (beer pong). windup 0..1 draws the right arm back as the player pulls;
+        /// release 0..1 swings it forward to a shoulder-height follow-through. The left arm balances.</summary>
+        public void PoseThrow(float windup, float release)
+        {
+            windup = Mathf.Clamp01(windup); release = Mathf.Clamp01(release);
+            float hipDrop = .04f + windup * .03f, torso = 8f - windup * 6f + release * 14f;
+            float ulL = -16f - release * 6f, llL = 10f, ulR = 12f + release * 4f, llR = 8f;
+            float uaR = -55f + windup * 80f - release * 45f, faR = -55f * windup - 12f * (1 - windup) + release * 20f;
+            float uaL = -30f + windup * 10f, faL = -35f, outL = 14f, outR = 4f;
+            if (_rig != null) { _rig.ApplyFull(hipDrop, torso, ulL, llL, ulR, llR, uaL, uaR, outL, outR, faL, faR, 0); return; }
+            _hips.localPosition = new Vector3(0, .95f - hipDrop, 0);
+            _torso.localEulerAngles = new Vector3(torso, 0, 0);
+            _legL.localEulerAngles = new Vector3(ulL, 0, 0); _shinL.localEulerAngles = new Vector3(llL, 0, 0);
+            _legR.localEulerAngles = new Vector3(ulR, 0, 0); _shinR.localEulerAngles = new Vector3(llR, 0, 0);
+            _armL.localEulerAngles = new Vector3(uaL, 0, -outL); _armR.localEulerAngles = new Vector3(uaR, 0, outR);
+            _foreL.localEulerAngles = new Vector3(faL, 0, 0); _foreR.localEulerAngles = new Vector3(faR, 0, 0);
+            _head.localEulerAngles = Vector3.zero;
+        }
+
         public void Face(Vector3 dir)
         {
             dir.y = 0; if (dir.sqrMagnitude < 1e-5f) return;
