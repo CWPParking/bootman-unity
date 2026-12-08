@@ -8,6 +8,7 @@ namespace Bootman.Game
     /// Procedural surfaces for the Red Door Tavern: brick, wood grain and felt textures generated in code (no imported
     /// assets, so nothing depends on texture import settings), plus soft alpha "decals" (ball shadow, lamp and neon
     /// glow, landing ring, pull-back band, felt logo) drawn with the always-included Sprites/Default shader.
+    /// Also the booth upholstery and the framed painting used as tavern dressing.
     /// TEMPORARY ART: stands in for authored tavern materials (see ASSET_REQUESTS.md).
     /// </summary>
     public static class BeerPongArt
@@ -151,6 +152,34 @@ namespace Bootman.Game
             float under = Noise(x / 16f, (y - 5) / 9f, 16, 29, 91) * .6f + Noise(x / 7f, (y - 5) / 4f, 37, 64, 93) * .4f; // brighter where the cloud's underside faces the sun
             var cc = Color.Lerp(new Color(1f, .74f, .56f), new Color(.5f, .46f, .62f), Mathf.Clamp01((n - under) * 9f + .45f + v * .35f));
             c = Color.Lerp(c, cc, cloud * .85f); c.a = 1; return c;
+        });
+
+        /// <summary>Diamond-tufted upholstery (booth leather): pillowed diamonds with dark seams and a button at each
+        /// crossing, two diamonds per tile each way. Tint through the material colour.</summary>
+        public static Texture2D Tufted => Make("tufted", 128, 128, true, (x, y) =>
+        {
+            float u = x / 128f, v = y / 128f, a = Mathf.Repeat((u + v) * 2, 1), b = Mathf.Repeat((u - v) * 2, 1);
+            float da = Mathf.Min(a, 1 - a), db = Mathf.Min(b, 1 - b), seam = Mathf.Min(da, db);
+            float s = .58f + .42f * Mathf.SmoothStep(0, .3f, seam) + Hash(x, y, 97) * .05f;
+            if (da * da + db * db < .006f) s = .34f; // button
+            return new Color(s, s, s, 1);
+        });
+
+        /// <summary>Small sepia painting for a picture frame: a gabled brick building with a red door under a warm sky.</summary>
+        public static Texture2D Painting => Make("painting", 128, 128, false, (x, y) =>
+        {
+            float u = x / 127f, v = y / 127f, au = Mathf.Abs(u - .5f);
+            Color c = Color.Lerp(new Color(.78f, .62f, .42f), new Color(.5f, .4f, .32f), v); // sky, lighter at the horizon
+            if (v < .2f) c = new Color(.26f, .19f, .13f); // street
+            else if (au < .27f && v < .6f)
+            {
+                c = (y / 5) % 2 == 0 ? new Color(.44f, .27f, .19f) : new Color(.4f, .24f, .17f); // brick courses
+                if (au < .05f && v < .4f) c = new Color(.62f, .13f, .11f); // the red door
+                else if (au > .1f && au < .2f && ((v > .26f && v < .36f) || (v > .44f && v < .54f))) c = new Color(.9f, .74f, .45f); // lit windows
+            }
+            else if (v >= .6f && v < .8f && au < (.8f - v) / .2f * .31f) c = new Color(.25f, .17f, .13f); // gable roof
+            float edge = Mathf.Min(Mathf.Min(u, 1 - u), Mathf.Min(v, 1 - v));
+            c *= (.78f + Mathf.Clamp01(edge * 5) * .22f) * (.94f + Hash(x, y, 101) * .1f); c.a = 1; return c;
         });
 
         /// <summary>White radial falloff in alpha (blob shadow, glow).</summary>
