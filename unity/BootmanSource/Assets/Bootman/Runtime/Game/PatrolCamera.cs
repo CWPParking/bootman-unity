@@ -72,6 +72,8 @@ namespace Bootman.Game
         }
 
         /// <summary>Switches between the close follow view and the whole lot.</summary>
+        /// <summary>Whole-lot view (used when arriving at another lot).</summary>
+        public void ShowOverview() { _distance = _fitDistance; _panHold = 0; }
         public void ToggleOverview() { _distance = Overview ? _closeDistance : _fitDistance; _panHold = 0; }
 
         /// <summary>Pinch/scroll zoom: factor above 1 zooms out.</summary>

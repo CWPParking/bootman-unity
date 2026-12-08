@@ -242,7 +242,7 @@ namespace Bootman.Game
             UpdateDrivers();
             if (!_busy && _stow == null) _bootman.Pose(0, 0, 0, 0, 0, Time.deltaTime);
             _van.ShowReady(Mathf.Clamp(PatrolEngine.Stats(_s).Ready + _awaitingPickup - _notYetStowed, 0, Rules.Capacity));
-            if (_mode == Mode.Playing) { UpdateHud(); UpdateChips(); _menus.Tick(); _hud.SetTravelAvailable(Commands.LotRows().Count(r => r.unlocked) > 1); }
+            if (_mode == Mode.Playing) { UpdateHud(); UpdateChips(); _menus.Tick(); SyncToolbar(); _hud.SetTravelAvailable(Commands.LotRows().Count(r => r.unlocked) > 1); }
         }
         PatrolCamera _patrolCam;
         float _upgradeTimer;
@@ -271,6 +271,15 @@ namespace Bootman.Game
             _van.PlaceAt(_geo);
             if (_patrolCam != null) _patrolCam.Geometry = _geo;
             ClearPresentation();
+        }
+
+        bool _toolbarHiddenForSheet;
+        /// <summary>The menu toolbar steps aside while the vehicle/driver sheet is open (it would cover the sheet).</summary>
+        void SyncToolbar()
+        {
+            bool sheet = _hud.SheetVisible;
+            if (sheet == _toolbarHiddenForSheet) return;
+            _toolbarHiddenForSheet = sheet; if (!_hud.OverlayVisible) _menus.SetVisible(!sheet);
         }
 
         /// <summary>Why Bootman can't drive off right now, or null.</summary>
@@ -310,7 +319,8 @@ namespace Bootman.Game
             if (!r.Changed) { if (r.Reason == "locked") _hud.Toast("That lot isn't unlocked yet.", Hud.Cream, 2.5f); return false; }
             _selected = null; _selectRing.SetActive(false); _hud.HideSheet();
             ShowLot(_s.Area);
-            _patrolCam?.EnterPatrol(_bootman.transform.position);
+            _patrolCam?.EnterPatrol(_bootman.transform.position); _patrolCam?.ShowOverview();
+            _hud.ClearToasts();
             foreach (var id in r.Arrivals ?? new List<string>()) { var j = _s.Job(id); if (j != null) _refillDriveIn.Add(j.Vehicle.Serial); }
             _refillStagger = 0;
             _hud.Toast($"Arrived at the {Areas.Get(area)?.Detail ?? area}.", Hud.Cream, 3f);
