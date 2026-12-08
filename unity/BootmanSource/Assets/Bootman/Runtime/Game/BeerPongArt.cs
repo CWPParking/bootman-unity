@@ -109,6 +109,36 @@ namespace Bootman.Game
             c *= .85f + Hash(x, y, 53) * .25f; c.a = 1; return c;
         });
 
+        /// <summary>Mown outfield grass: alternating light/dark bands along V with fine blade noise.</summary>
+        public static Texture2D Grass => Make("grass", 256, 256, true, (x, y) =>
+        {
+            float band = (y / 64) % 2 == 0 ? 1f : .86f, blade = Hash(x, y, 61) * .16f + Noise(x / 5f, y / 5f, 51, 51, 63) * .14f;
+            float v = (.74f + blade) * band;
+            return new Color(v * .82f, v, v * .7f, 1);
+        });
+
+        /// <summary>Infield dirt / warning track.</summary>
+        public static Texture2D Dirt => Make("dirt", 128, 128, true, (x, y) =>
+        {
+            float v = .78f + Hash(x, y, 67) * .12f + Noise(x / 7f, y / 7f, 18, 18, 69) * .14f;
+            return new Color(v, v * .96f, v * .9f, 1);
+        });
+
+        /// <summary>Distant crowd in the bleachers: rows of small coloured specks.</summary>
+        public static Texture2D Crowd => Make("crowd", 256, 128, true, (x, y) =>
+        {
+            int cx = x / 4, cy = y / 8; float pick = Hash(cx, cy, 71);
+            Color c = pick < .2f ? new Color(.85f, .82f, .75f) : pick < .4f ? new Color(.16f, .3f, .5f) : pick < .55f ? new Color(.75f, .25f, .2f) : pick < .7f ? new Color(.9f, .75f, .3f) : new Color(.12f, .16f, .22f);
+            bool head = y % 8 >= 4 && x % 4 < 3;
+            var o = Color.Lerp(new Color(.1f, .14f, .2f), c, head ? 1 : .45f); o.a = 1; return o;
+        });
+
+        /// <summary>Dusk sky: warm horizon (V = 0) to deep blue (V = 1), opaque.</summary>
+        public static Texture2D Sky => Make("sky", 4, 128, false, (x, y) =>
+        {
+            float v = y / 127f; var c = Color.Lerp(new Color(.86f, .54f, .38f), new Color(.09f, .18f, .34f), Mathf.Pow(v, .6f)); c.a = 1; return c;
+        });
+
         /// <summary>White radial falloff in alpha (blob shadow, glow).</summary>
         public static Texture2D SoftDisc => Make("disc", 64, 64, false, (x, y) =>
         {

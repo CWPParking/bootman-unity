@@ -49,6 +49,8 @@ namespace Bootman.Game
                 case "table": len = .14f; f = t => Mathf.Sin(2 * Mathf.PI * 150 * t) * Mathf.Exp(-t * 35) * .7f + Noise() * Mathf.Exp(-t * 90) * .3f; break;
                 case "buzzer": len = .7f; f = t => (Mathf.Repeat(t * 165, 1) < .5f ? .22f : -.22f) * Mathf.Clamp01((.7f - t) * 20); break;
                 case "cheer": len = .9f; f = t => { lp += (Noise() - lp) * .35f; return lp * Mathf.Sin(Mathf.PI * t / .9f) * .5f + Mathf.Sin(2 * Mathf.PI * (520 + 260 * t) * t) * .12f * Mathf.Exp(-t * 3); }; break;
+                case "bat": len = .22f; f = t => (Mathf.Sin(2 * Mathf.PI * 1150 * t) * .5f + Mathf.Sin(2 * Mathf.PI * 310 * t) * .5f) * Mathf.Exp(-t * 38) * .9f + Noise() * Mathf.Exp(-t * 120) * .6f; break;
+                case "mitt": len = .12f; f = t => Mathf.Sin(2 * Mathf.PI * 110 * t) * Mathf.Exp(-t * 45) * .8f + Noise() * Mathf.Exp(-t * 70) * .35f; break;
                 case "click": len = .05f; f = t => Mathf.Sin(2 * Mathf.PI * 900 * t) * Mathf.Exp(-t * 120) * .5f; break;
                 default: return null;
             }
