@@ -123,7 +123,7 @@ namespace Bootman.Game
             _trailLine = lineGo.AddComponent<LineRenderer>();
             _trailLine.useWorldSpace = true; _trailLine.sharedMaterial = BeerPongArt.DecalMaterial(Texture2D.whiteTexture, Color.white);
             _trailLine.startColor = new Color(1f, .78f, .2f, .25f); _trailLine.endColor = new Color(1f, .93f, .6f, .95f);
-            _trailLine.numCapVertices = 4; _trailLine.numCornerVertices = 2; _trailLine.alignment = LineAlignment.View;
+            _trailLine.numCapVertices = 4; _trailLine.numCornerVertices = 0; _trailLine.alignment = LineAlignment.View;
             _trailLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; _trailLine.receiveShadows = false; _trailLine.enabled = false;
 
             var gold = Mats.Get(new Color(1f, .82f, .35f), .2f, false, true); var teal = Mats.Get(new Color(.45f, 1f, .85f), .2f, false, true); var white = Mats.Get(new Color(1f, .97f, .9f), .2f, false, true);
@@ -481,8 +481,8 @@ namespace Bootman.Game
             float wide = .07f + far * .02f; // widens quickly, so the far part of the arc stays a solid band
             _trailLine.widthCurve = new AnimationCurve(new Keyframe(0, .035f), new Keyframe(.12f, .035f + wide * .55f), new Keyframe(1, wide));
             // once the ball is down the trail fades out, so it is gone before the next pitch
-            float fade = u < 1 ? 1 : Mathf.Clamp01(1 - (SinceContact - HitStop - FlightSeconds) / .45f);
-            _trailLine.startColor = new Color(1f, .7f, .08f, .7f * fade); _trailLine.endColor = new Color(1f, .8f, .15f, 1f * fade);
+            float fade = u < 1 ? 1 : Mathf.Clamp01(1 - (SinceContact - HitStop - FlightSeconds - .45f) / .45f);
+            _trailLine.startColor = new Color(1f, .7f, .08f, .85f * fade); _trailLine.endColor = new Color(1f, .8f, .15f, 1f * fade);
         }
 
         /// <summary>Timing cue at the plate, as in the web game: the contact ring turns green and bold while a swing would
