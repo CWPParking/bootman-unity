@@ -68,6 +68,11 @@ namespace Bootman.Game
             var loaded = _store.TryLoad(out var saved, out var note);
             _s = loaded ? saved : PatrolEngine.Fresh();
             ShowLanding(loaded, note);
+            if (_store is CloudBackedSaveStore cloud)
+            {
+                var ui = CloudSaveUi.Attach(gameObject, _hud, cloud, ReplaceState);
+                if (!loaded) ui.OfferRestore();
+            }
         }
 
         // ---------------------------------------------------------------- automation hooks (Play Mode smoke tests)
@@ -158,6 +163,15 @@ namespace Bootman.Game
             _hud.HideLanding(); _hud.SetGameplayVisible(true);
             _mode = Mode.Playing; _patrolCam ??= new PatrolCamera(_cam); _patrolCam.EnterPatrol(_bootman.transform.position);
             _hud.Toast(fresh ? "Shift started. Tap a car to inspect it." : "Welcome back. Your shift continues.");
+        }
+
+        /// <summary>Swaps in another validated save (cloud restore / conflict choice) and returns to the landing screen.</summary>
+        public void ReplaceState(GameState s)
+        {
+            if (s == null || PatrolEngine.Validate(s) != null || _mini != null) return;
+            StopAllCoroutines(); ClearPresentation();
+            _s = s; _savedRevision = -1; _store.Save(_s);
+            ShowLanding(true, "Cloud save restored.");
         }
 
         void ClearPresentation()
