@@ -141,11 +141,12 @@ namespace Bootman.Tests
 
                 // Wind-up: while the player pulls, the ball (and his hand with it) draws back toward him.
                 yield return new WaitForSecondsRealtime(.6f);
-                float restZ = d.HandBallLocal.z;
+                float restZ = d.HandBallLocal.z, restY = d.HandBallLocal.y;
                 d.TestHoldDrag(new Vector2(20, 70));
                 yield return WaitFor(() => d.HandBallLocal.z < restZ - .08f, 2, "ball drawn back during the pull");
                 yield return new WaitForSecondsRealtime(.5f);   // let the wind-up finish before the picture
-                Assert.Less(d.HandBallLocal.z, restZ - .25f, "full wind-up draws the ball well back");
+                Assert.Less(d.HandBallLocal.z, restZ - .18f, "full wind-up draws the ball well back");
+                Assert.Greater(d.HandBallLocal.y, restY + .18f, "and up toward his shoulder");
                 Assert.That(d.HandToBall, Is.InRange(0f, .16f), "hand stays on the ball through the wind-up");
                 Assert.IsTrue(d.GuideVisible);
                 Shot(d, "02a-windup"); if (Live) yield return LiveShot("02a-windup");

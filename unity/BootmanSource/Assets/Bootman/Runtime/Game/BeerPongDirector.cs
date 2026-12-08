@@ -404,7 +404,7 @@ namespace Bootman.Game
         /// <summary>Where the held ball sits for a given wind-up (0 = idle with the ball, 1 = fully drawn back): behind
         /// the release point along the aim and raised toward his shoulder (forearm up, a one-handed toss as in the
         /// renderings, not an underhand swing), so the forward push ends on the release point.</summary>
-        Vector3 HoldPoint(float wind) => V.W(_g.ReleasePoint) - AimDir * (.06f + .36f * wind) + Vector3.up * (-.04f + .12f * wind);
+        Vector3 HoldPoint(float wind) => V.W(_g.ReleasePoint) - AimDir * (.06f + .28f * wind) + Vector3.up * (-.04f + .30f * wind) + Vector3.left * (.08f * wind);
 
         void UpdateHand(float dt)
         {
