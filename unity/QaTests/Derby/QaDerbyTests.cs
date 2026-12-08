@@ -5,169 +5,189 @@ using NUnit.Framework;
 
 namespace Bootman.QaTests
 {
-    /// <summary>
-    /// Independent checks for Chris's Home Run Derby validation list (2026-12-08 spec). Written against the DerbyGame
-    /// API on main 8230d4b; tests marked SPEC GAP fail there because that version predates the new spec.
-    /// </summary>
+    /// <summary>Independent checks for Chris's Home Run Derby validation list (spec 2026-12-08), derby-v2 API.</summary>
     public class QaDerbyTests
     {
         sealed class Fixed : IRandom { public double V; public Fixed(double v) { V = v; } public double Next01() => V; }
-        static DerbyGame Playing(double power = 1) { var g = new DerbyGame(new Fixed(.4)); g.SetPower(power); Assert.IsTrue(g.Start()); return g; }
-
-        /// <summary>Steps until the current pitch reaches the plate plus offset seconds (offset &lt; 0 = early).</summary>
-        static void StepToPlate(DerbyGame g, double offset)
-        {
-            double target = g.PlateTime + offset;
-            while (g.Time + .005 < target && g.Phase == DerbyPhase.Playing && g.Wait <= 0) g.Step(Math.Min(.01, target - g.Time));
-        }
+        static readonly DerbyTuning T = new DerbyTuning();
+        static DerbyPitch At(double x, double y) => new DerbyPitch { Kind = "Fastball", Mph = 94, Duration = 1.38, Delay = .7, X = x, Y = y };
+        static DerbyGame Playing(double power = .8, double seed = .4) { var g = new DerbyGame(new Fixed(seed)); g.SetPower(power); Assert.IsTrue(g.Start()); return g; }
+        static void StepTo(DerbyGame g, double time) { while (g.Time + 1e-9 < time && g.Phase == DerbyPhase.Playing && g.Wait <= 0) g.Step(Math.Min(.01, time - g.Time)); }
         static void Settle(DerbyGame g) { for (int i = 0; i < 1000 && g.Wait > 0 && g.Phase == DerbyPhase.Playing; i++) g.Step(.02); }
+        static int Width(double power, Func<DerbyShot, bool> ok, DerbyPitch p)
+        { int n = 0; for (double e = -.4; e <= .4; e += .001) { var s = DerbyGame.Evaluate(T, p, power, e); if (s != null && ok(s)) n++; } return n; }
+        static int Outcomes(DerbyGame g) => g.HomeRuns + g.OutCount + g.BallsTaken;
 
         // ---- power vs timing window ----
 
         [Test]
-        public void MorePowerMeansNarrowerWindowAndLongerPotentialDistance()
+        public void MorePowerNarrowsTheContactWindowAndRaisesPotentialDistance()
         {
-            DerbyModeInfo prev = null;
-            for (int i = 0; i <= 20; i++)
+            var middle = At(0, 0); int lastBest = 0;
+            for (int i = 0; i <= 10; i++)
             {
-                var m = DerbyGame.Info(i / 20.0);
-                if (prev != null)
-                {
-                    Assert.That(m.Window, Is.LessThanOrEqualTo(prev.Window)); Assert.That(m.HomeRunWindow, Is.LessThanOrEqualTo(prev.HomeRunWindow));
-                    Assert.That(m.Distance, Is.GreaterThanOrEqualTo(prev.Distance));
-                }
-                prev = m;
+                double p = i / 10.0;
+                if (i > 0) Assert.Less(T.Window(p), T.Window(p - .1));
+                int best = Enumerable.Range(-400, 801).Select(k => DerbyGame.Evaluate(T, middle, p, k / 1000.0)?.Distance ?? 0).Max();
+                Assert.GreaterOrEqual(best, lastBest, "best distance at power " + p); lastBest = best;
             }
-            Assert.Greater(DerbyGame.Info(0.0).HomeRunWindow / DerbyGame.Info(1.0).HomeRunWindow, 1.25, "tradeoff must be clearly noticeable");
+            int contact0 = Width(0, s => true, middle), contact1 = Width(1, s => true, middle);
+            Assert.Greater(contact0 / (double)contact1, 1.5, $"contact window {contact0} ms vs {contact1} ms must feel different");
+            TestContext.WriteLine($"contact ms: control {contact0}, max {contact1}; HR ms: control {Width(0, s => s.HomeRun, middle)}, max {Width(1, s => s.HomeRun, middle)}");
         }
 
         [Test]
         public void MaxPowerDoesNotGuaranteeAHomeRun()
         {
-            var g = Playing(1);
-            StepToPlate(g, -DerbyGame.Info(1.0).HomeRunWindow - .03);
-            Assert.IsTrue(g.Swing());
-            Assert.IsFalse(g.LastShot.HomeRun, "a mistimed max-power swing is not a homer");
+            var middle = At(0, 0);
+            Assert.IsNull(DerbyGame.Evaluate(T, middle, 1, -T.Window(1) - .005), "just outside the max window is a miss");
+            Assert.IsNotNull(DerbyGame.Evaluate(T, middle, 0, -T.Window(1) - .005), "the same timing connects at control");
+            Assert.IsTrue(Enumerable.Range(-170, 341).Select(k => DerbyGame.Evaluate(T, middle, 1, k / 1000.0)).Any(s => s != null && !s.HomeRun), "max power has non-homer contact");
+            Assert.IsTrue(Enumerable.Range(-170, 341).Select(k => DerbyGame.Evaluate(T, At(1.5, 0), 1, k / 1000.0)).All(s => s == null || !s.HomeRun) ||
+                          Width(1, s => s.HomeRun, At(1.5, 0)) < Width(1, s => s.HomeRun, At(0, 0)), "chasing a ball is worse than a strike down the middle");
         }
 
         [Test]
-        public void ATimingThatHomersAtControlCanMissAtMax()
+        public void ResultsAreDeterministicAndDependOnLocationAndTiming()
         {
-            double offset = (DerbyGame.Info(0.0).HomeRunWindow + DerbyGame.Info(1.0).HomeRunWindow) / 2;
-            var lo = Playing(0); StepToPlate(lo, -offset); lo.Swing();
-            var hi = Playing(1); StepToPlate(hi, -offset); hi.Swing();
-            Assert.IsTrue(lo.LastShot.HomeRun, "control: wider window"); Assert.IsFalse(hi.LastShot.HomeRun, "max: narrower window");
+            for (double e = -.1; e <= .1; e += .01)
+            {
+                var a = DerbyGame.Evaluate(T, At(.3, -.2), .6, e); var b = DerbyGame.Evaluate(T, At(.3, -.2), .6, e);
+                Assert.AreEqual(a?.Distance, b?.Distance); Assert.AreEqual(a?.HomeRun, b?.HomeRun); Assert.AreEqual(a?.LaunchAngle, b?.LaunchAngle);
+            }
+            double q0 = DerbyGame.Evaluate(T, At(0, 0), .5, 0).Quality, qEdge = DerbyGame.Evaluate(T, At(1, 0), .5, 0).Quality, qChase = DerbyGame.Evaluate(T, At(1.5, 0), .5, 0).Quality;
+            Assert.Greater(q0, qEdge); Assert.Greater(qEdge, qChase);
+            Assert.Greater(DerbyGame.Evaluate(T, At(0, 0), .5, 0).Quality, DerbyGame.Evaluate(T, At(0, 0), .5, .08).Quality, "perfect timing beats late");
         }
 
-        /// <summary>SPEC GAP: "Lock that setting from the pitcher's windup until the pitch resolves."</summary>
         [Test]
-        public void PowerIsLockedFromWindupUntilThePitchResolves()
+        public void PowerLocksFromWindupUntilThePitchResolvesAndUnlocksBetweenPitches()
         {
             var g = Playing(.5);
-            g.Step(g.Pitch.Delay + .05); // past windup, ball on its way
-            Assert.IsFalse(g.SetPower(1), "power changed mid-pitch");
-            Assert.AreEqual(.5, g.PowerLevel, 1e-9);
+            Assert.IsTrue(g.SetPower(.6), "free while the pitcher is set");
+            StepTo(g, g.WindupTime + .01);
+            Assert.IsTrue(g.PowerLocked); Assert.IsFalse(g.SetPower(1)); Assert.AreEqual(.6, g.PowerLevel, 1e-12);
+            StepTo(g, g.PlateTime); Assert.IsTrue(g.Swing());
+            Assert.IsFalse(g.PowerLocked, "resolved"); Assert.IsTrue(g.SetPower(.2), "free again before the next windup");
         }
 
-        // ---- one swing / one outcome per pitch ----
+        // ---- one swing, one outcome ----
 
         [Test]
         public void RepeatedTapsGiveOneSwingAndOneOutcome()
         {
-            var g = Playing(1); StepToPlate(g, 0);
+            var g = Playing(); StepTo(g, g.PlateTime);
             Assert.IsTrue(g.Swing());
             for (int i = 0; i < 10; i++) { Assert.IsFalse(g.Swing()); g.Step(.05); }
-            Assert.AreEqual(1, g.Attempts); Assert.AreEqual(1, g.HomeRuns + g.OutCount);
+            Assert.AreEqual(1, g.Swings); Assert.AreEqual(1, g.Attempts); Assert.AreEqual(1, Outcomes(g));
         }
 
         [Test]
-        public void EveryResolvedPitchIsExactlyOneHomerOrOneOutOverAFullRound()
+        public void EveryPitchResolvesToExactlyOneHomerOutOrBallOverManyRounds()
         {
             var rng = new Random(11);
-            for (int round = 0; round < 20; round++)
+            for (int round = 0; round < 40; round++)
             {
-                var g = Playing(rng.NextDouble());
+                var g = Playing(rng.NextDouble(), rng.NextDouble());
                 while (g.Phase == DerbyPhase.Playing)
                 {
-                    int before = g.HomeRuns + g.OutCount;
-                    if (g.Wait <= 0) { StepToPlate(g, (rng.NextDouble() - .5) * .5); g.Swing(); g.Swing(); }
-                    Settle(g); if (g.Phase == DerbyPhase.Playing && g.Wait <= 0) g.Step(.001);
-                    Assert.That(g.HomeRuns + g.OutCount - before, Is.InRange(0, 1));
-                    Assert.AreEqual(g.HomeRuns * DerbyGame.PointsPerHomer, g.Score, "each homer adds exactly one");
+                    int before = Outcomes(g), attempts = g.Attempts;
+                    if (g.Wait <= 0 && rng.NextDouble() < .7) { StepTo(g, g.PlateTime + (rng.NextDouble() - .5) * .4); g.Swing(); g.Swing(); }
+                    g.Step(.02); Settle(g);
+                    Assert.AreEqual(g.Attempts - attempts, Outcomes(g) - before, "one outcome per resolved pitch");
+                    Assert.AreEqual(g.Attempts, Outcomes(g));
+                    Assert.AreEqual(g.HomeRuns * DerbyGame.PointsPerHomer, g.Score);
                 }
                 Assert.That(g.OutCount, Is.LessThanOrEqualTo(DerbyGame.Outs));
                 Assert.IsTrue(g.OutCount == DerbyGame.Outs || g.Remaining == 0);
             }
         }
 
-        // ---- fair homers vs fouls ----
-
         [Test]
-        public void HomeRunsAreFairAndClearTheFenceAcrossEveryTiming()
+        public void TakenBallIsNotAnOutTakenStrikeIs()
         {
-            foreach (var power in new[] { 0, .5, 1 })
-                for (double off = -.3; off <= .3; off += .005)
-                {
-                    var g = Playing(power); StepToPlate(g, off);
-                    if (!g.Swing()) continue;
-                    var s = g.LastShot;
-                    if (s.HomeRun) { Assert.IsFalse(s.Foul, $"foul homer p={power} off={off}"); Assert.GreaterOrEqual(s.Distance, s.Fence); }
-                    if (s.Foul) Assert.IsFalse(s.HomeRun);
-                    if (s.HomeRun) Assert.AreEqual(1, g.HomeRuns); else Assert.AreEqual(1, g.OutCount, "foul/short/miss is one out");
-                }
+            var g = Playing(); int balls = 0, strikes = 0;
+            while (g.Phase == DerbyPhase.Playing && (balls == 0 || strikes == 0))
+            {
+                bool strike = g.Pitch.IsStrike; int outs = g.OutCount, taken = g.BallsTaken;
+                StepTo(g, g.PlateTime + 1); // never swing
+                if (g.Wait <= 0) continue;
+                Assert.IsTrue(g.LastShot.Taken);
+                if (strike) { strikes++; Assert.AreEqual(outs + 1, g.OutCount); Assert.AreEqual(taken, g.BallsTaken); }
+                else { balls++; Assert.AreEqual(outs, g.OutCount, "a ball outside the zone is not an out"); Assert.AreEqual(taken + 1, g.BallsTaken); Assert.IsTrue(g.LastShot.Ball); }
+                Settle(g);
+            }
+            Assert.Greater(balls, 0); Assert.Greater(strikes, 0);
         }
 
-        /// <summary>SPEC GAP: "A taken ball outside the strike zone does not count as an out." Never swinging for a
-        /// whole round must leave some pitches that were not outs.</summary>
+        // ---- fair homers vs fouls and ground balls ----
+
         [Test]
-        public void TakenBallsOutsideTheZoneAreNotOuts()
+        public void HomeRunsAreFairAirborneAndClearTheWall()
         {
-            var g = Playing(.5); int pitches = 0; double turn = -1;
-            while (g.Phase == DerbyPhase.Playing) { if (g.Turn != turn) { pitches++; turn = g.Turn; } g.Step(.02); }
-            Assert.Less(g.OutCount, pitches, "every taken pitch was called an out");
+            int homers = 0, wallBalls = 0;
+            foreach (var p in new[] { 0, .5, 1 })
+                for (double x = -1.5; x <= 1.5; x += .5)
+                    for (double y = -1.5; y <= 1.5; y += .5)
+                        for (int k = -320; k <= 320; k += 4)
+                        {
+                            var s = DerbyGame.Evaluate(T, At(x, y), p, k / 1000.0); if (s == null) continue;
+                            if (s.HomeRun)
+                            {
+                                homers++;
+                                Assert.IsFalse(s.Foul); Assert.IsFalse(s.Grounder);
+                                Assert.Greater(s.CarryFeet, s.Fence);
+                                Assert.GreaterOrEqual(s.HeightFeetAt(s.FenceAt, T.ContactHeightFeet), T.WallFeet);
+                                Assert.GreaterOrEqual(s.Distance, s.Fence, "displayed distance reaches the fence");
+                            }
+                            else if (!s.Foul && !s.Grounder && s.CarryFeet > s.Fence) wallBalls++;
+                            if (s.Grounder || s.Foul) Assert.IsFalse(s.HomeRun);
+                        }
+            Assert.Greater(homers, 0);
+            TestContext.WriteLine($"homers {homers}, balls that carried past the fence line but hit the wall {wallBalls}");
+        }
+
+        [Test]
+        public void FoulShortAndGroundBallsEachCountOneOut()
+        {
+            foreach (var p in new[] { 0, 1 })
+                for (int k = -300; k <= 300; k += 10)
+                {
+                    var g = Playing(p); StepTo(g, g.PlateTime + k / 1000.0);
+                    if (!g.Swing()) continue;
+                    var s = g.LastShot;
+                    if (s.HomeRun) Assert.AreEqual(0, g.OutCount); else Assert.AreEqual(1, g.OutCount, $"p={p} k={k}");
+                }
         }
 
         // ---- timer ----
 
         [Test]
-        public void BallInFlightAtTheBuzzerStillCounts()
-        {
-            var g = Playing(0); g.Remaining = 3; StepToPlate(g, 0);
-            Assert.IsTrue(g.Swing()); Assert.IsTrue(g.LastShot.HomeRun);
-            for (int i = 0; i < 300 && g.Phase == DerbyPhase.Playing; i++) g.Step(.02);
-            Assert.AreEqual(DerbyPhase.Done, g.Phase); Assert.AreEqual(1, g.HomeRuns);
-        }
-
-        /// <summary>SPEC GAP: "Resolve the final pitch already released before the timer expires." A pitch that left
-        /// the pitcher's hand before 0:00 must still be swingable and resolve to one outcome.</summary>
-        [Test]
-        public void PitchReleasedBeforeTheBuzzerIsStillPlayed()
+        public void ReleasedPitchAtTheBuzzerIsPlayedThenTheDerbyEnds()
         {
             var g = Playing(0);
-            g.Step(g.Pitch.Delay + .1); // released
-            g.Remaining = .05;
-            StepToPlate(g, 0);
-            Assert.AreEqual(DerbyPhase.Playing, g.Phase, "round ended with the ball on its way");
-            Assert.IsTrue(g.Swing(), "player can swing at the released pitch");
-            Settle(g); g.Step(.01);
-            Assert.AreEqual(DerbyPhase.Done, g.Phase);
-            Assert.AreEqual(1, g.HomeRuns + g.OutCount);
+            StepTo(g, g.ReleaseTime + .05); Assert.IsTrue(g.Released);
+            g.Remaining = .02; double turn = g.Turn;
+            StepTo(g, g.PlateTime);
+            Assert.AreEqual(DerbyPhase.Playing, g.Phase); Assert.AreEqual(0, g.Remaining);
+            Assert.IsTrue(g.Swing(), "the final released pitch can be swung at");
+            for (int i = 0; i < 400 && g.Phase == DerbyPhase.Playing; i++) g.Step(.02);
+            Assert.AreEqual(DerbyPhase.Done, g.Phase); Assert.AreEqual(1, Outcomes(g)); Assert.AreEqual(turn, g.Turn, "no new pitch");
         }
 
         [Test]
-        public void NoNewPitchStartsAfterTimeExpires()
+        public void PitchNotYetReleasedAtTheBuzzerIsCalledOff()
         {
-            var g = Playing(1); StepToPlate(g, 0); g.Swing();
-            g.Remaining = .01; double turn = g.Turn;
-            for (int i = 0; i < 400; i++) g.Step(.02);
-            Assert.AreEqual(DerbyPhase.Done, g.Phase); Assert.AreEqual(turn, g.Turn, "a new pitch was started");
-            Assert.IsFalse(g.Swing());
+            var g = Playing();
+            StepTo(g, g.WindupTime + .05); Assert.IsFalse(g.Released);
+            g.Remaining = .01; g.Step(.02);
+            Assert.AreEqual(DerbyPhase.Done, g.Phase); Assert.AreEqual(0, g.Attempts); Assert.IsFalse(g.Swing());
         }
 
         [Test]
         public void InvalidFrameTimesAreIgnoredAndLongFramesCapped()
         {
-            var g = Playing(1); double r = g.Remaining;
+            var g = Playing(); double r = g.Remaining;
             foreach (var dt in new[] { double.NaN, double.PositiveInfinity, -1, 0 }) g.Step(dt);
             Assert.AreEqual(r, g.Remaining); g.Step(500); Assert.AreEqual(r - 1, g.Remaining, 1e-9);
         }
@@ -175,35 +195,37 @@ namespace Bootman.QaTests
         // ---- records and replay ----
 
         [Test]
-        public void RecordsUpdateOnceAndPersonalBestOnlyWhenBeaten()
+        public void RecordsUpdateOnceAndKeepTheBest()
         {
             var rec = QuestRecords.Restore(null);
-            var g = Playing(0); StepToPlate(g, 0); g.Swing(); Assert.IsTrue(g.LastShot.HomeRun);
+            var g = Playing(0); int guard = 0;
+            while (g.HomeRuns == 0 && g.Phase == DerbyPhase.Playing && guard++ < 50)
+            { StepTo(g, g.PlateTime); if (g.Pitch.IsStrike && g.Wait <= 0) g.Swing(); else StepTo(g, g.PlateTime + 1); Settle(g); }
+            Assert.Greater(g.HomeRuns, 0, "a perfectly timed control swing at a strike homers somewhere in the deck");
             Assert.IsFalse(rec.Record(g), "round still running");
             g.Remaining = .01; for (int i = 0; i < 400 && g.Phase == DerbyPhase.Playing; i++) g.Step(.02);
             Assert.IsTrue(rec.Record(g)); Assert.IsFalse(rec.Record(g));
-            Assert.AreEqual(100, rec.Get("baseball").Best); Assert.AreEqual(1, rec.Get("baseball").Played);
-            var zero = Playing(1); zero.Remaining = .01; for (int i = 0; i < 400 && zero.Phase == DerbyPhase.Playing; i++) zero.Step(.02);
+            int best = rec.Get("baseball").Best; Assert.AreEqual(g.Score, best);
+            var zero = Playing(); zero.Remaining = .01; for (int i = 0; i < 400 && zero.Phase == DerbyPhase.Playing; i++) zero.Step(.02);
             rec.Record(zero);
-            Assert.AreEqual(100, rec.Get("baseball").Best, "worse round keeps the best");
-            Assert.AreEqual(2, rec.Get("baseball").Played);
+            Assert.AreEqual(best, rec.Get("baseball").Best, "worse round keeps the best"); Assert.AreEqual(2, rec.Get("baseball").Played);
         }
 
         [Test]
-        public void TamperedDerbyRecordsReset()
+        public void OldRulesOrTamperedDerbyRecordsReset()
         {
             var raw = new QuestRecords(); raw.Records.Add(new QuestRecord { Id = "baseball", Best = 999999, Played = 1, Rules = DerbyGame.RulesId });
             Assert.AreEqual(0, QuestRecords.Restore(raw).Get("baseball").Best);
-            raw.Records[0].Best = 300; raw.Records[0].Rules = "old";
-            Assert.AreEqual(0, QuestRecords.Restore(raw).Get("baseball").Best);
+            raw.Records[0].Best = 300; raw.Records[0].Rules = "derby-v1";
+            Assert.AreEqual(0, QuestRecords.Restore(raw).Get("baseball").Best, "v1 scores aren't comparable");
         }
 
         [Test]
         public void ReplayStartsClean()
         {
             var g = new DerbyGame(new Fixed(.4)); g.Start();
-            Assert.AreEqual(90, g.Remaining); Assert.AreEqual(0, g.HomeRuns); Assert.AreEqual(0, g.OutCount);
-            Assert.AreEqual(0, g.Longest); Assert.AreEqual(0, g.Streak); Assert.AreEqual(0, g.Attempts);
+            Assert.AreEqual(90, g.Remaining); Assert.AreEqual(0, Outcomes(g)); Assert.AreEqual(0, g.Longest); Assert.AreEqual(0, g.Streak);
+            Assert.AreEqual(0, g.Attempts); Assert.AreEqual(0, g.Swings); Assert.IsNull(g.LastShot);
         }
     }
 }
