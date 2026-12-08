@@ -1,3 +1,4 @@
+// QA Play Mode test for flow B. Canonical copy lives in Assets/Bootman/Tests/PlayMode on main (b288202).
 // QA Play Mode test for flow B. Not compiled by `dotnet test`: copy into
 // unity/BootmanSource/Assets/Bootman/Tests/PlayMode/ on the beer pong branch and run in Unity.
 using System.Collections;
@@ -40,7 +41,9 @@ namespace Bootman.Tests
             var s = d.State;
             var id = s.Jobs.First(j => j.Status == JobStatus.Parked && PatrolEngine.Profile(j).Eligible).SlotId;
             d.TestInspect(id); d.TestInstall(id);
-            yield return WaitReal(() => s.Job(id).Status == JobStatus.Booted && !d.Busy, 40);
+            // Open the tavern as soon as the boots are committed (the install animation may still be running; the
+            // pause freezes it too). The first removal call waits only 12 s, shorter than the full animation.
+            yield return WaitReal(() => s.Job(id).Status == JobStatus.Booted, 40);
             Assert.Greater(s.Job(id).Wait, 0f, "removal call still counting down when we leave for the tavern");
 
             string before = JsonUtility.ToJson(s);
