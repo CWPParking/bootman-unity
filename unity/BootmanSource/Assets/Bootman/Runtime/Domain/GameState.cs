@@ -7,7 +7,7 @@ namespace Bootman.Domain
     public static class Rules
     {
         public const int Version = 27;
-        public const int SaveSchema = 1;          // Unity save schema, independent of the web rules version
+        public const int SaveSchema = 2;          // Unity save schema, independent of the web rules version (1 = front-lot prototype)
         public const int Capacity = 8;            // Bootman's personal boots
         public const int StartingCredits = 300;   // 30.0 displayed
         public const int Payment = 75;            // 7.5 displayed
@@ -36,6 +36,7 @@ namespace Bootman.Domain
     }
 
     public enum JobStatus { Vacant = 0, Parked = 1, Booted = 2 }
+    public enum CrashStage { None = 0, Pending = 1, Crashed = 2, Ready = 3 }
 
     [Serializable]
     public class Vehicle
@@ -57,7 +58,11 @@ namespace Bootman.Domain
         public int LateQuipIndex = -1;    // WAITING_QUIPS after 60s
         public bool LateRemarkDone;
         public float WaitedSeconds;
-        public bool CrashCase;            // every 20th customer in source; crash flow not yet ported (see DEVELOPMENT_STATUS)
+        public bool CrashCase;            // customer number % 20 == 19: tries to drive off booted (crash.js)
+        public CrashStage CrashStage;     // Pending -> Crashed -> Ready; only Ready can pay (15 credits)
+        public bool Detour;               // every 10th customer kicks a tire and a bush before paying (presentation)
+        public bool CalmChecked, Calmed;  // customer-service handbook roll (upgrade-gameplay.js tryCalmCustomer)
+        public bool ManagerChecked, ManagerResolved; // Alex: "I want to speak to your manager"
 
         public bool NeedsGreeting => Present && ((Upset && !Greeted) || (LateQuipIndex >= 0 && !LateRemarkDone));
     }
@@ -70,6 +75,9 @@ namespace Bootman.Domain
         public bool Inspected;
         public float Wait;
         public int VacantVisits;
+        public string Worker = "";      // "alex" while Alex is handling this job, otherwise ""
+        public string BootOwner = "";   // "alex" when the two boots came from Alex's own stock of 8
+        public bool AlexBoots => (string.IsNullOrEmpty(BootOwner) ? Worker : BootOwner) == Alex.Id;
         public Customer Customer = new Customer();
         public Vehicle Vehicle = new Vehicle();
     }
@@ -88,6 +96,11 @@ namespace Bootman.Domain
     public class LastCollection
     {
         public bool Present; public string SlotId; public int Serial; public int PaidNumber; public int Fee; public int Tip;
+        public bool Crash;              // 15-credit repair and removal
+        public string Worker = "";      // "alex" for Alex's collections
+        public int Commission; public bool Free;
+        public int UpgradeTip;          // joke book / bobblehead bonus (tenths)
+        public int JokeIndex = -1;      // Jokes.Lines index Bootman told, -1 = none
     }
 
     [Serializable]
@@ -99,6 +112,7 @@ namespace Bootman.Domain
         public int Credits = Rules.StartingCredits;
         public int Paid;
         public int TipsTotal;
+        public int RepairsPaid;            // crash repairs collected at 15 instead of 7.5
         public int Inspections;
         public int NextSerial;
         public int NextCustomer = 1;
@@ -111,6 +125,11 @@ namespace Bootman.Domain
         public Arrival Arrival = new Arrival();
         public LastCollection LastCollection = new LastCollection();
         public List<Job> Jobs = new List<Job>();
+        public ShopState Shop = new ShopState();
+        public EquipmentState Equipment = EquipmentRules.Fresh();
+        public UpgradeRewards UpgradeRewards = new UpgradeRewards();
+        public RookieState Rookie = new RookieState();
+        public FastPassState FastPass = new FastPassState();
 
         public Job Job(string slotId) { foreach (var j in Jobs) if (j.SlotId == slotId) return j; return null; }
     }
