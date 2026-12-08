@@ -12,7 +12,7 @@ namespace Bootman.Game
     /// the previous good copy is kept as a recovery file. Malformed, tampered or schema-mismatched data is rejected by
     /// PatrolEngine.Validate and never half-loaded. (Firebase cloud saves plug in behind ISaveStore later.)
     /// </summary>
-    public interface ISaveStore { bool TryLoad(out GameState state, out string note); void Save(GameState state); void Delete(); bool Exists { get; } }
+    public interface ISaveStore : Bootman.Contracts.ISaveService { }
 
     [Serializable] class Envelope { public int schema; public string checksum; public string payload; }
 
