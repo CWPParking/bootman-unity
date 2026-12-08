@@ -47,19 +47,10 @@ namespace Bootman.Game.Art
     public static class ArtMaterials
     {
         static readonly Dictionary<string, Material> Cache = new Dictionary<string, Material>();
-        static Shader _lit, _coat; static bool _coatSearched;
+        static Shader _lit;
         static GameObject _probe;
 
         static Shader Lit => _lit != null ? _lit : (_lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
-        static Shader Coat
-        {
-            get
-            {
-                if (!_coatSearched) { _coatSearched = true; _coat = Shader.Find("Universal Render Pipeline/Complex Lit"); }
-                return _coat != null ? _coat : Lit;
-            }
-        }
-
         static Material Make(Shader shader, string name, Color c, float smooth, float metallic)
         {
             var m = new Material(shader) { name = "BootmanArt_" + name, color = c };
@@ -70,24 +61,16 @@ namespace Bootman.Game.Art
             return m;
         }
 
-        static void Emit(Material m, Color c)
-        {
-            if (!m.HasProperty("_EmissionColor")) return;
-            m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", c); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-        }
-
-        /// <summary>Clean, glossy clear-coated car paint in any colour (the black sedan is 0x07080a).</summary>
+        /// <summary>Clean, glossy car paint in any colour (the black sedan is 0x07080a).</summary>
         public static Material CarPaint(Color c)
         {
             EnsureEnvironment();
             string key = "paint" + ColorUtility.ToHtmlStringRGB(c);
             if (Cache.TryGetValue(key, out var m) && m != null) return m;
-            m = Make(Coat, key, c, .86f, .3f);
-            if (m.HasProperty("_ClearCoatMask"))
-            {
-                m.EnableKeyword("_CLEARCOAT"); if (m.HasProperty("_ClearCoat")) m.SetFloat("_ClearCoat", 1);
-                m.SetFloat("_ClearCoatMask", 1); m.SetFloat("_ClearCoatSmoothness", .96f);
-            }
+            // Plain URP Lit only. The clear-coat (Complex Lit) and emissive variants rendered wrong on the first frames
+            // in the Editor (uniform grey paint, magenta lamps on the landing view), so the art uses no optional
+            // shader variants: gloss comes from smoothness plus the sky reflection.
+            m = Make(Lit, key, c, .9f, .35f);
             Cache[key] = m; return m;
         }
 
@@ -99,13 +82,13 @@ namespace Bootman.Game.Art
             EnsureEnvironment();
             switch (part)
             {
-                case CarModel.Glass: m = Make(Lit, part, new Color(.035f, .05f, .065f), .95f, .35f); break;
+                case CarModel.Glass: m = Make(Lit, part, new Color(.34f, .43f, .52f), .9f, .2f); break;   // light blue-grey tint so it reads apart from dark paint
                 case CarModel.Tyre: m = Make(Lit, part, new Color(.06f, .06f, .065f), .2f, 0); break;
                 case CarModel.Alloy: m = Make(Lit, part, new Color(.78f, .79f, .81f), .78f, 1); break;
                 case CarModel.WheelDark: m = Make(Lit, part, new Color(.09f, .09f, .1f), .4f, .3f); break;
                 case CarModel.Chrome: m = Make(Lit, part, new Color(.9f, .9f, .92f), .94f, 1); break;
-                case CarModel.Head: m = Make(Lit, part, new Color(.96f, .95f, .9f), .9f, 0); Emit(m, new Color(.45f, .42f, .34f)); break;
-                case CarModel.Tail: m = Make(Lit, part, new Color(.62f, .04f, .04f), .85f, 0); Emit(m, new Color(.22f, 0, 0)); break;
+                case CarModel.Head: m = Make(Lit, part, new Color(1f, .98f, .92f), .9f, 0); break;
+                case CarModel.Tail: m = Make(Lit, part, new Color(.8f, .05f, .05f), .85f, 0); break;
                 case CarModel.Plate: m = Make(Lit, part, new Color(.95f, .94f, .89f), .35f, 0); break;
                 case ClampModel.Yellow: m = Make(Lit, part, new Color(.96f, .72f, .06f), .62f, .1f); break;   // powder-coated safety yellow
                 case ClampModel.Rubber: m = Make(Lit, part, new Color(.05f, .05f, .05f), .3f, 0); break;
