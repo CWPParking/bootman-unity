@@ -18,7 +18,7 @@ namespace Bootman.Game
 
         UIDocument _doc;
         VisualElement _root, _field, _banner, _overlay, _bottom;
-        Label _time, _homers, _outs, _longest, _streak, _pitch, _message, _bannerText, _bannerSub, _bannerPlate, _bannerRibbon, _tap; VisualElement _bannerStars;
+        Label _time, _homers, _outs, _longest, _pitch, _message, _bannerText, _bannerSub, _bannerPlate, _bannerRibbon, _tap; VisualElement _bannerStars;
         Button _swing, _mute; VisualElement _track, _trackDim, _knob; Label _powerPct, _powerTitle; VisualElement _powerPanel; float _lockNudge, _swingPulse;
         static Texture2D _gradient; bool _dragging; float _powerShown = -1;
 
@@ -97,7 +97,7 @@ namespace Bootman.Game
             });
             _root.Add(_field);
 
-            // Top left: title plate, with the LONGEST and STREAK chips under it
+            // Top left: title plate, with LONGEST, SOUND and EXIT in one row under it
             var topLeft = S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = 8; s.top = 8; s.alignItems = Align.FlexStart; });
             var title = PlateBox(6, 10); title.style.flexDirection = FlexDirection.Row; title.style.alignItems = Align.Center;
             var shoe = S(L("U", 26, Brass, true), s => { s.paddingRight = 8; s.marginRight = 8; s.borderRightWidth = 1; s.borderRightColor = new Color(1, 1, 1, .35f); });
@@ -112,13 +112,12 @@ namespace Bootman.Game
                 c.Add(S(L(caption, 10, Color.white, true), s => { s.marginRight = 6; s.unityFontStyleAndWeight = FontStyle.BoldAndItalic; }));
                 var v = S(L("-", 15, Brass, true), s => s.unityFontStyleAndWeight = FontStyle.BoldAndItalic); v.name = name; c.Add(v); chips.Add(c); return v;
             }
-            _longest = Chip("LONGEST", "derby-longest"); _streak = Chip("STREAK", "derby-streak");
-            _streak.parent.name = "derby-streak-chip";
-            topLeft.Add(chips); _root.Add(topLeft);
-            var small = S(new VisualElement(), s => { s.flexDirection = FlexDirection.Row; s.marginTop = 5; });
+            _longest = Chip("LONGEST", "derby-longest");
+            
             _mute = MakeButton(new SheetButton { Label = "SOUND ON", Style = ButtonStyle.Secondary, OnClick = () => ToggleMute?.Invoke() }); _mute.style.marginRight = 5; _mute.style.marginTop = 0; _mute.style.fontSize = 10; _mute.style.minHeight = 26;
             var exit = MakeButton(new SheetButton { Label = "EXIT", Style = ButtonStyle.Secondary, OnClick = () => Exit?.Invoke() }); exit.style.marginTop = 0; exit.style.fontSize = 10; exit.style.minHeight = 26; exit.name = "derby-exit";
-            small.Add(_mute); small.Add(exit); topLeft.Add(small); // on the left, clear of the outfield wall and scoreboard
+            chips.Add(_mute); chips.Add(exit); // one compact row with LONGEST, clear of the outfield wall
+            topLeft.Add(chips); _root.Add(topLeft);
 
 
             // Top right: TIME / HOME RUNS / OUTS, then the pitch readout and the small sound / exit buttons
@@ -195,8 +194,8 @@ namespace Bootman.Game
             int sec = Mathf.CeilToInt((float)g.Remaining);
             _time.text = $"{sec / 60:00}:{sec % 60:00}"; _time.style.color = g.Remaining <= 10 ? Mats.Hex("#ff8a7f") : Brass;
             _homers.text = g.HomeRuns.ToString(); _outs.text = $"{g.OutCount}/{DerbyGame.Outs}";
-            _longest.text = g.LongestText.ToUpperInvariant(); _streak.text = g.Streak.ToString();
-            _pitch.text = g.Phase == DerbyPhase.Playing ? $"{g.Pitch.Kind} · {g.Pitch.Mph} mph" : "";
+            _longest.text = g.LongestText.ToUpperInvariant();
+            _pitch.text = g.Phase == DerbyPhase.Playing ? $"{g.Pitch.Kind} · {g.Pitch.Mph} mph" + (g.BallsTaken > 0 ? $" · {g.BallsTaken} BALL{(g.BallsTaken == 1 ? "" : "S")} TAKEN" : "") : "";
             _pitch.style.display = g.Phase == DerbyPhase.Playing ? DisplayStyle.Flex : DisplayStyle.None;
             if (_message.text != g.Message) _message.text = g.Message ?? "";
             _message.style.display = string.IsNullOrEmpty(g.Message) ? DisplayStyle.None : DisplayStyle.Flex;

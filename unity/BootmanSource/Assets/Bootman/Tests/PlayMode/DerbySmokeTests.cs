@@ -96,6 +96,7 @@ namespace Bootman.Tests
                 Assert.IsTrue(d.BallVisible);
                 Assert.Less((d.transform.TransformPoint(d.BallLocal) - d.PitcherHandWorld).magnitude, .08f, "ball in the pitcher's hand during the windup");
                 Assert.That(d.BallLocal.z, Is.InRange(B.MoundZ - 2.5f, B.MoundZ + 2.5f), "the pitcher is on the mound, 60 ft 6 in away");
+                Assert.Greater(d.PitcherHandWorld.y - d.Pitcher.position.y, .2f);
                 Shot(d, "01a-windup"); if (Live) yield return LiveShot("01a-windup");
 
                 // The pitch, the timing ring and the swing share one clock.
@@ -128,6 +129,7 @@ namespace Bootman.Tests
                 Assert.GreaterOrEqual(d.FlightU, (float)s.FenceAt - .001f);
                 Assert.AreEqual("487 FT", d.Hud.BannerDistance); Assert.IsNull(d.Hud.BannerRibbon, "no saved record yet, so no personal-best ribbon");
                 yield return WaitFor(() => d.SparksVisible > 20, 2, "fireworks");
+                yield return WaitFor(() => d.FireworksAge > .7f, 2, "fireworks opened out");
                 Assert.IsTrue(d.FireworksActive); Assert.IsTrue(d.Pitcher.gameObject.activeInHierarchy, "the pitcher stays on the mound through the celebration");
                 Shot(d, "03-homer-flight"); if (Live) yield return LiveShot("03-homer-flight");
                 yield return WaitFor(() => d.FlightU >= 1f, 3, "end of flight");

@@ -29,10 +29,11 @@ namespace Bootman.Game
 
         bool _standalone, _exited;
         IMiniGameHost _host; IDisposable _pauseToken; MiniGameResult _lastResult; IRandom _rng;
-        DerbyGame _g; Camera _cam; B.Built _park; PersonView _pitcher; DerbyHud _hud;
+        DerbyGame _g; Camera _cam; B.Built _park; DerbyPitcher _pitcher; DerbyHud _hud;
         DerbyRecordStore _store; DerbyBests _bests;
         Transform _ball; GameObject _shadow, _bat, _marker; Transform _sleeveL, _sleeveR, _foreL, _foreR, _handL, _handR, _watch, _watchFace;
         UnityEngine.Rendering.AmbientMode _ambMode; Color _ambSky, _ambEq, _ambGround;
+        public const float FlightTilt = 8f;
         const int TrailPoints = 48; LineRenderer _trailLine; readonly Vector3[] _trailPts = new Vector3[TrailPoints];
         Vector3 _contact = B.ContactPoint, _releaseHand; bool _swingHit;
         const int Bursts = 7, SparksPerBurst = 22;
@@ -66,9 +67,10 @@ namespace Bootman.Game
         public float BatLength { get { var r = _bat.GetComponentsInChildren<Renderer>(); var b = r[0].bounds; foreach (var x in r) b.Encapsulate(x.bounds); return b.size.magnitude; } }
         /// <summary>The ring is green exactly while a swing right now would be a home run (same Evaluate the swing uses).</summary>
         public bool ContactRingReady => _g.CanSwing && (DerbyGame.Evaluate(_g.Tuning, _g.Pitch, _g.PowerLevel, _g.Time - _g.PlateTime)?.HomeRun ?? false);
-        public PersonView Pitcher => _pitcher;
+        public Transform Pitcher => _pitcher.Root;
+        public float FireworksAge => _fireT;
         public DerbyBests Bests => _bests;
-        public Vector3 PitcherHandWorld => _pitcher.HandR.position;
+        public Vector3 PitcherHandWorld => _pitcher.Hand.position;
         public void TestStart() => StartRound();
         public bool TestSwing() => DoSwing();
         public void TestReplay() => Replay();
@@ -109,9 +111,8 @@ namespace Bootman.Game
             var sun = Shapes.Node("EveningSun", transform, Vector3.zero, new Vector3(24, 112, 0)).AddComponent<Light>();
             sun.type = LightType.Directional; sun.color = new Color(1f, .82f, .62f); sun.intensity = 1.2f; sun.shadows = LightShadows.Soft; sun.shadowStrength = .65f;
 
-            // Pitcher: a townsperson in greys on the mound.
-            _pitcher = PersonView.Build(transform, PersonView.Look.Driver, Mats.Hex("#d5d8dc"), Mats.Hex("#c9ccd0"));
-            _pitcher.name = "Pitcher"; _pitcher.transform.localPosition = new Vector3(0, .23f, B.MoundZ); _pitcher.transform.localRotation = Quaternion.Euler(0, 180, 0);
+            // Pitcher on the mound, 60 ft 6 in from the plate.
+            _pitcher = new DerbyPitcher(transform, new Vector3(0, .23f, B.MoundZ));
             BuildFirstPerson();
 
             _ball = Shapes.Ball("Baseball", transform, Vector3.zero, Vector3.one * .074f, Mats.Get("#fff9e7", .5f)).transform;
@@ -342,7 +343,7 @@ namespace Bootman.Game
                 Sfx.Play("bat");
                 _park.BoardShot.Set(s.Distance + " FT");
                 string call = s.Timing == DerbyTiming.Perfect ? "PERFECT!" : s.Timing == DerbyTiming.Early ? "EARLY" : "LATE";
-                string ev = "EXIT VELOCITY " + s.ExitVelocity + " MPH";
+                string ev = "EXIT VELOCITY " + s.ExitVelocity + " MPH  ·  " + Mathf.RoundToInt((float)s.LaunchAngle) + "°  ·  CONTACT " + Mathf.RoundToInt((float)s.Quality * 100) + "%";
                 // The call at contact; a home run's celebration follows when the ball leaves the park (UpdateCelebration).
                 if (s.HomeRun) { _celebrated = false; _hud.ShowBanner(call, true, .9f, ev); }
                 else if (s.Foul) _hud.ShowBanner(call, s.Timing == DerbyTiming.Perfect, 1.3f, "FOUL BALL  ·  OUT");
@@ -402,13 +403,13 @@ namespace Bootman.Game
                 _sparks[i].gameObject.SetActive(show);
                 if (!show) continue;
                 // Bursts spread across the sky above and beyond the outfield wall; sparks fly out on a sphere and sag as they fade.
-                float spray = -.5f + burst * .17f + (burst % 2) * .05f, height = 30 + (burst * 37 % 5) * 7;
+                float spray = -.42f + burst * .14f + (burst % 2) * .04f, height = 20 + (burst * 37 % 5) * 6;
                 var centre = B.OnField(spray, B.FenceFeet(spray)) + B.Dir(spray) * 55 + Vector3.up * height;
                 float a = k * 2.399963f, z = 1 - 2 * (k + .5f) / SparksPerBurst, r = Mathf.Sqrt(1 - z * z);
                 var dir = new Vector3(Mathf.Cos(a) * r, z, Mathf.Sin(a) * r);
-                float reach = (15 + (burst % 3) * 5f) * (1 - (1 - t) * (1 - t));
+                float reach = (20 + (burst % 3) * 6f) * (1 - (1 - t) * (1 - t));
                 _sparks[i].localPosition = centre + dir * reach + Vector3.down * (t * t * 5);
-                _sparks[i].localScale = Vector3.one * Mathf.Lerp(2.3f, .4f, t * t) * fade;
+                _sparks[i].localScale = Vector3.one * Mathf.Lerp(2.8f, .5f, t * t) * fade;
             }
         }
 
@@ -458,7 +459,7 @@ namespace Bootman.Game
             }
             else if (_g.Phase == DerbyPhase.Playing && (stage == DerbyPitchStage.Set || stage == DerbyPitchStage.Windup))
             {
-                pos = transform.InverseTransformPoint(_pitcher.HandR.position); _releaseHand = pos;
+                pos = transform.InverseTransformPoint(_pitcher.Hand.position); _releaseHand = pos;
             }
             else { pos = PitchPoint(_g.Pitch ?? _g.PitchDeck[0], 1.2f); show = false; } // in the catcher's mitt, or between rounds
             UpdateTrail();
@@ -509,17 +510,17 @@ namespace Bootman.Game
         /// contact he turns to watch the ball and stays there through the celebration.</summary>
         void UpdatePitcher(float dt)
         {
-            float wind = .12f, rel = 0; var stage = _g.Phase == DerbyPhase.Playing ? _g.Stage : DerbyPitchStage.Resolved;
-            if (stage == DerbyPitchStage.Windup) wind = Mathf.Lerp(.12f, 1f, Mathf.SmoothStep(0, 1, (float)_g.WindupProgress));
-            else if (stage == DerbyPitchStage.Flight)
+            const float Lead = .12f, Span = .3f; // the arm starts forward 0.12 s before the release and finishes 0.18 s after it
+            var stage = _g.Phase == DerbyPhase.Playing ? _g.Stage : DerbyPitchStage.Resolved;
+            float wind = stage == DerbyPitchStage.Windup ? Mathf.Max(.001f, (float)_g.WindupProgress) : 0, throwPhase = -1;
+            if (stage == DerbyPitchStage.Windup || stage == DerbyPitchStage.Flight)
             {
-                float since = (float)(_g.Time - _g.ReleaseTime);
-                rel = Mathf.Clamp01(since / .14f) * Mathf.Clamp01(1.5f - since / .6f); // snap through, hold the follow-through, recover
-                wind = Mathf.Clamp01(1 - since / .12f);
+                float t = ((float)(_g.Time - _g.ReleaseTime) + Lead) / Span;
+                if (t >= 0 && t <= 2.2f) throwPhase = Mathf.Clamp01(t); // holds the follow-through for a beat, then resets
             }
-            _pitcher.PoseThrow(wind, rel);
-            var home = transform.TransformDirection(Vector3.back);
-            _pitcher.Face(Flying ? transform.TransformPoint(_ball.localPosition) - _pitcher.transform.position : home);
+            bool watching = Flying; float yaw = 0;
+            if (watching) { var to = _ball.localPosition - _pitcher.Root.localPosition; yaw = Mathf.Atan2(-to.x, -to.z) * Mathf.Rad2Deg; }
+            _pitcher.Pose(wind, throwPhase, yaw, watching, dt);
         }
 
         void UpdateCamera(float dt)
@@ -528,7 +529,9 @@ namespace Bootman.Game
             _follow = Mathf.MoveTowards(_follow, Flying ? 1 : 0, dt / (Flying ? .35f : .5f));
             float k = ReducedMotion ? 0 : Mathf.SmoothStep(0, 1, _follow) * .28f; // a glance after the ball; still first person, arms and bat in view
             var look = Quaternion.LookRotation(_ball.localPosition - _camPos);
-            _cam.transform.localRotation = Quaternion.Slerp(_camRot, look, Flying ? k : k * .5f);
+            // tip the view up as well, so the whole arc from the bat to the ball stays in frame as one unbroken trail
+            float tip = ReducedMotion ? 0 : Mathf.SmoothStep(0, 1, _follow) * FlightTilt;
+            _cam.transform.localRotation = Quaternion.Slerp(_camRot, look, Flying ? k : k * .5f) * Quaternion.Euler(-tip, 0, 0);
             _cam.transform.localPosition = _camPos;
         }
     }
