@@ -95,11 +95,11 @@ namespace Bootman.Game
 
             Root.localRotation = Quaternion.Euler(0, 180 + _yaw, 0);
             _hips.localPosition = new Vector3(0, .95f - _stride * .16f, _stride * .55f);
-            _hips.localRotation = Quaternion.Euler(0, -_turn, 0);
+            _hips.localRotation = Quaternion.Euler(0, _turn, 0); // glove-side shoulder comes round to point at the plate
             _torso.localRotation = Quaternion.Euler(_lean, 0, 0);
-            _head.localRotation = Quaternion.Euler(watching ? -22 : -_lean * .6f, _turn * .8f, 0);
+            _head.localRotation = Quaternion.Euler(watching ? -22 : -_lean * .6f, -_turn * .8f, 0);
             _shoulderR.localRotation = Quaternion.Euler(_armR, 0, -8); _elbowR.localRotation = Quaternion.Euler(_elbR, 0, 0);
-            _shoulderL.localRotation = Quaternion.Euler(_armL, 0, 8); _elbowL.localRotation = Quaternion.Euler(_elbL, 0, 0);
+            _shoulderL.localRotation = Quaternion.Euler(_armL, 0, Mathf.Lerp(8, -78, Mathf.Clamp01(_turn / 70f))) /* glove arm swings out to the side of the turned body, i.e. at the plate */; _elbowL.localRotation = Quaternion.Euler(_elbL, 0, 0);
             // front (left) leg: knee lift in the windup, then reaching out into the stride; back leg drives and trails
             _hipL.localRotation = Quaternion.Euler(-_knee * 85 - _stride * 38, 0, 0); _kneeL.localRotation = Quaternion.Euler(_knee * 95 + _stride * 18, 0, 0);
             _hipR.localRotation = Quaternion.Euler(_stride * 34, 0, 0); _kneeR.localRotation = Quaternion.Euler(_stride * 20, 0, 0);
