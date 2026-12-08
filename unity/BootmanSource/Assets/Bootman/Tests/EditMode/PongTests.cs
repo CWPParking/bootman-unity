@@ -1529,7 +1529,20 @@ namespace Bootman.Tests
             var negative = new QuestRecords();
             negative.Records.Add(new QuestRecord { Id = "pong", Best = 300, Played = 2, Rules = PongGame.RulesId, BestShots = -3, BestMs = -1 });
             var fixedUp = QuestRecords.Restore(negative).Get("pong");
-            Assert.AreEqual(300, fixedUp.Best); Assert.AreEqual(0, fixedUp.BestShots, "negative tie-breaks read as unknown"); Assert.AreEqual(0, fixedUp.BestMs);
+            Assert.AreEqual(0, fixedUp.Best, "a best whose shots and time could not have happened is dropped"); Assert.AreEqual(0, fixedUp.BestShots); Assert.AreEqual(0, fixedUp.BestMs); Assert.AreEqual(2, fixedUp.Played);
+
+            // Hand-edited saves: fewer shots than cups, too many shots, or an impossible clock never become an unbeatable best.
+            foreach (var (shots, ms) in new[] { (1, 50), (5, 30000), (11, 30000), (6, 50), (6, 2000), (6, 200000), (0, 0) })
+            {
+                var forged = new QuestRecords();
+                forged.Records.Add(new QuestRecord { Id = "pong", Best = 600, Played = 1, Rules = PongGame.RulesId, BestShots = shots, BestMs = ms });
+                var got = QuestRecords.Restore(forged).Get("pong");
+                Assert.AreEqual(0, got.Best, $"shots {shots}, ms {ms}"); Assert.AreEqual(0, got.BestShots); Assert.AreEqual(0, got.BestMs);
+            }
+            var honest = new QuestRecords();
+            honest.Records.Add(new QuestRecord { Id = "pong", Best = 600, Played = 4, Rules = PongGame.RulesId, BestShots = 7, BestMs = 16180 });
+            var kept = QuestRecords.Restore(honest).Get("pong");
+            Assert.AreEqual(600, kept.Best); Assert.AreEqual(7, kept.BestShots); Assert.AreEqual(16180, kept.BestMs);
         }
     }
 }
