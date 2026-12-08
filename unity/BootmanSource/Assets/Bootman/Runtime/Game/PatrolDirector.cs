@@ -28,6 +28,9 @@ namespace Bootman.Game
         string _selected; bool _busy; long _savedRevision = -1; float _saveTimer; float _orbit;
         int _awaitingPickup, _notYetStowed; Coroutine _stow; readonly List<GameObject> _handClamps = new List<GameObject>();
 
+        Light _sun; BeerPongDirector _pong; float _timeScaleBefore = 1;
+        public static readonly Vector3 TavernOrigin = new Vector3(800, 0, 0); // the tavern interior, well outside the lot camera
+
         class Driver { public PersonView View; public List<P2> Path; public float T; public int Serial; }
 
         public static PatrolDirector Boot()
@@ -54,6 +57,7 @@ namespace Bootman.Game
             SetupCamera();
             _hud = Hud.Create(transform);
             _hud.WorldTapped += OnWorldTapped;
+            _hud.BeerPongRequested += OpenBeerPong;
 
             var loaded = _store.TryLoad(out var saved, out var note);
             _s = loaded ? saved : PatrolEngine.Fresh();
@@ -72,6 +76,8 @@ namespace Bootman.Game
         public void TestGreet(string id) => DoGreet(id, null);
         public void TestCollect(string id) { _selected = id; DoCollect(id); }
         public void TestUseStore(ISaveStore store) => _store = store;
+        public BeerPongDirector TestOpenBeerPong() { OpenBeerPong(); return _pong; }
+        public BeerPongDirector BeerPong => _pong;
         public int VisibleClampsOn(string id)
         {
             var job = _s.Job(id); if (job == null || !_cars.TryGetValue(job.Vehicle.Serial, out var v) || !v) return 0;
@@ -82,7 +88,7 @@ namespace Bootman.Game
 
         void SetupLighting()
         {
-            var sun = new GameObject("Sun").AddComponent<Light>();
+            var sun = _sun = new GameObject("Sun").AddComponent<Light>();
             sun.transform.SetParent(_world, false);
             sun.type = LightType.Directional; sun.color = new Color(1f, .91f, .78f); sun.intensity = 1.25f; sun.shadows = LightShadows.Soft;
             sun.transform.rotation = Quaternion.Euler(48, -35, 0);
@@ -176,7 +182,7 @@ namespace Bootman.Game
 
         void Update()
         {
-            if (_s == null) return;
+            if (_s == null || _pong != null) return; // a mini game owns the screen; the patrol is frozen (timeScale 0)
             if (_mode == Mode.Landing) OrbitLandingCamera();
             else
             {
@@ -212,6 +218,30 @@ namespace Bootman.Game
             var workPos = focus - rot * Vector3.forward * (_cam.aspect < 1 ? 13f : 10f);
             _cam.transform.SetPositionAndRotation(Vector3.Lerp(_lotCamPos, workPos, k), Quaternion.Slerp(_lotCamRot, rot, k));
         }
+
+        // ---------------------------------------------------------------- mini game: Red Door Beer Pong
+
+        /// <summary>Pauses the patrol (Time.timeScale = 0 freezes the shift clock, removal calls, arrivals and any
+        /// install/removal animation) and opens the tavern. Closing it restores everything exactly as it was.</summary>
+        void OpenBeerPong()
+        {
+            if (_pong != null || _mode != Mode.Playing || _hud.OverlayVisible) return;
+            Save(); _selected = null; _selectRing.SetActive(false); _hud.HideSheet();
+            _timeScaleBefore = Time.timeScale; Time.timeScale = 0;
+            _cam.enabled = false; _sun.enabled = false; _hud.SetVisible(false);
+            _pong = BeerPongDirector.Open(transform, TavernOrigin, CloseBeerPong);
+        }
+
+        void CloseBeerPong()
+        {
+            if (_pong == null) return;
+            Destroy(_pong.gameObject); _pong = null;
+            Time.timeScale = _timeScaleBefore > 0 ? _timeScaleBefore : 1;
+            _cam.enabled = true; _sun.enabled = true; _hud.SetVisible(true);
+            _hud.Toast("Back on patrol. Nothing moved while you were away.", Hud.Cream);
+        }
+
+        void OnDestroy() { if (_pong != null) Time.timeScale = 1; }
 
         void ShowShiftEnd()
         {
