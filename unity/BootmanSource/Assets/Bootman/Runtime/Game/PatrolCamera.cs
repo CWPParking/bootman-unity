@@ -95,6 +95,23 @@ namespace Bootman.Game
         }
         public void ClearWork() { _hasWork = false; }
 
+        Vector3 _selection; bool _hasSelection;
+        /// <summary>The car the player is inspecting (or null). The patrol view frames it together with Bootman;
+        /// choosing a different car cancels any pan hold so the view goes straight to it.</summary>
+        public void SetSelection(Vector3? carCentre)
+        {
+            if (carCentre.HasValue && (!_hasSelection || (Ground(carCentre.Value) - _selection).sqrMagnitude > .01f)) _panHold = 0;
+            _hasSelection = carCentre.HasValue; if (_hasSelection) _selection = Ground(carCentre.Value);
+        }
+
+        /// <summary>Where the patrol view wants to look: the inspected car (leaning toward Bootman when he is near), else Bootman.</summary>
+        Vector3 Interest(Vector3 bootman)
+        {
+            if (!_hasSelection) return Ground(bootman);
+            float near = Mathf.Clamp01(1 - (Ground(bootman) - _selection).magnitude / 8f);
+            return Vector3.Lerp(_selection, Ground(bootman), .35f * near);
+        }
+
         static Vector3 Ground(Vector3 p) => new Vector3(p.x, 0, p.z);
 
         Vector3 ClampTarget(Vector3 t)
@@ -118,7 +135,7 @@ namespace Bootman.Game
             _panHold = Mathf.Max(0, _panHold - dt);
             if (working) _panHold = 0;
             if (Overview) _target = Vector3.Lerp(_target, LotCentre, 1 - Mathf.Exp(-dt * 4));
-            else if (_panHold <= 0) _target = Vector3.Lerp(_target, ClampTarget(Ground(bootman)), 1 - Mathf.Exp(-dt * 2.5f));
+            else if (_panHold <= 0) _target = Vector3.Lerp(_target, ClampTarget(Interest(bootman)), 1 - Mathf.Exp(-dt * 3.5f));
             _target = ClampTarget(_target);
             var patrolRot = Quaternion.Euler(Overview ? 56 : PatrolPitch, 0, 0);
             var patrolPos = _target - patrolRot * Vector3.forward * _distance;
@@ -128,7 +145,7 @@ namespace Bootman.Game
             if (working)
             {
                 float d = _cam.aspect < 1 ? 8.5f : 7f;
-                if (_hasWork && (Ground(bootman) - Ground(_workFocus)).magnitude < 3.2f)
+                if (_hasWork && (Ground(bootman) - Ground(_workFocus)).magnitude < 5f)
                 {
                     // Look in from the driver's side, turned a little along the car so both wheels separate; prefer the
                     // side that keeps the view closest to north-up, and stay on the property (never inside the cafe).
@@ -137,7 +154,9 @@ namespace Bootman.Game
                     {
                         var look = (-_workOutward + _workForward * turn).normalized;
                         var rot = Quaternion.LookRotation(Quaternion.AngleAxis(WorkPitch, Vector3.Cross(Vector3.up, look)) * look, Vector3.up);
-                        var pos = _workFocus - rot * Vector3.forward * d;
+                        // Aim between the car's side and Bootman so he is never cut off at the frame edge
+                        var focus = Vector3.Lerp(_workFocus, new Vector3(bootman.x, _workFocus.y, bootman.z), .55f);
+                        var pos = focus - rot * Vector3.forward * (d + 1f);
                         if (!OnProperty(pos)) continue;
                         if (!found || look.z > best.z) { best = look; workPos = pos; workRot = rot; found = true; }
                     }
@@ -149,11 +168,11 @@ namespace Bootman.Game
                     workRot = Quaternion.Euler(46, 0, 0); workPos = Ground(bootman) + Vector3.up * .7f - workRot * Vector3.forward * (d + 3.5f); wantWork = true;
                 }
             }
-            _work = Mathf.MoveTowards(_work, wantWork ? 1 : 0, dt / .9f);
+            _work = Mathf.MoveTowards(_work, wantWork ? 1 : 0, dt / .6f);
             float k = Mathf.SmoothStep(0, 1, _work);
             var goalPos = Vector3.Lerp(patrolPos, workPos, k); var goalRot = Quaternion.Slerp(patrolRot, workRot, k);
             if (!_snapped) { _pos = goalPos; _rot = goalRot; _snapped = true; }
-            float follow = 1 - Mathf.Exp(-dt * 6f);
+            float follow = 1 - Mathf.Exp(-dt * 9f);
             _pos = Vector3.Lerp(_pos, goalPos, follow); _rot = Quaternion.Slerp(_rot, goalRot, follow);
             _cam.transform.SetPositionAndRotation(_pos, _rot);
         }
