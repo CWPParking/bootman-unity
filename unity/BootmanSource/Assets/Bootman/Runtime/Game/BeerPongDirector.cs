@@ -23,6 +23,8 @@ namespace Bootman.Game
         const int DotCount = 26;
         public static string RecordsDirOverride; // tests use a temp folder
 
+        static readonly Vector3 BootmanStand = new Vector3(-.38f, 0, V.TableNear - .2f);
+        BeerPongArmIK _armIk;
         bool _standalone, _exited;
         IMiniGameHost _host; IDisposable _pauseToken; MiniGameResult _lastResult;
         PongGame _g;
@@ -45,6 +47,8 @@ namespace Bootman.Game
         public PersonView Bootman => _bootman;
         public MiniGameResult LastResult => _lastResult;
         public bool Exited => _exited;
+        /// <summary>Distance from Bootman's right wrist to the ball (he holds it while aiming). -1 without the rig.</summary>
+        public float HandToBall => _armIk == null ? -1 : (_armIk.Hand.position - _ball.position).magnitude;
         public bool LandingRingOnTarget => _targetGlow.activeSelf;
         public void Refit() { FitCamera(); _lastAspect = _cam.aspect; }
         public Vector3 BallLocal => _ball.localPosition;
@@ -57,6 +61,8 @@ namespace Bootman.Game
         public bool TestThrow() => DoThrow();
         public void TestDrag(Vector2 pull, bool release) { OnDragBegin(Vector2.zero); OnDragMove(pull / PullScale); OnDragEnd(!release); }
         public void TestExit() => DoExit();
+        public void TestHoldDrag(Vector2 pull) { OnDragBegin(Vector2.zero); OnDragMove(pull / PullScale); }
+        public void TestCancelDrag() => OnDragEnd(true);
         public void TestReplay() => Replay();
 
         public string Id => GameId;
@@ -92,15 +98,16 @@ namespace Bootman.Game
         {
             _ambMode = RenderSettings.ambientMode; _ambSky = RenderSettings.ambientSkyColor; _ambEq = RenderSettings.ambientEquatorColor; _ambGround = RenderSettings.ambientGroundColor;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(.42f, .3f, .24f); RenderSettings.ambientEquatorColor = new Color(.34f, .24f, .18f); RenderSettings.ambientGroundColor = new Color(.14f, .09f, .07f);
+            RenderSettings.ambientSkyColor = new Color(.36f, .3f, .28f); RenderSettings.ambientEquatorColor = new Color(.3f, .25f, .22f); RenderSettings.ambientGroundColor = new Color(.14f, .09f, .07f);
 
             _room = V.Build(transform);
             // Warm overhead key with soft shadows (the room shell does not cast, so it reads as the pendant lamps)
             var key = Shapes.Node("KeyLight", transform, Vector3.zero, new Vector3(68, 18, 0)).AddComponent<Light>();
-            key.type = LightType.Directional; key.color = new Color(1f, .82f, .62f); key.intensity = .85f; key.shadows = LightShadows.Soft; key.shadowStrength = .7f;
+            key.type = LightType.Directional; key.color = new Color(1f, .92f, .82f); key.intensity = .7f; key.shadows = LightShadows.Soft; key.shadowStrength = .7f;
 
             _bootman = PersonView.Build(transform, PersonView.Look.Bootman);
-            _bootman.transform.localPosition = new Vector3(-.22f, 0, V.TableNear - .5f);
+            _bootman.transform.localPosition = BootmanStand;
+            if (_bootman.UsesRiggedModel) _armIk = BeerPongArmIK.Attach(_bootman.Rig);
 
             var ballMat = Mats.Get("#f8f6ee", .75f);
             _ball = Shapes.Ball("PongBall", transform, Vector3.zero, Vector3.one * V.BallR * 2, ballMat).transform;
@@ -147,24 +154,14 @@ namespace Bootman.Game
         /// highest possible arc fit between the top plates and the bottom controls.</summary>
         void FitCamera()
         {
-            var rot = Quaternion.Euler(24, 16, 0);
-            var target = new Vector3(.05f, V.RimY - .05f, 1.3f);
-            var hi = PongGame.MakeShot(0, 1); var apex = PongGame.Position(hi, hi.Vz / PongGame.Gravity);
-            var pts = new[]
-            {
-                new Vector3(-.5f, 2.0f, V.TableNear - .5f), new Vector3(.1f, 1.95f, V.TableNear - .5f), new Vector3(-.3f, 1.1f, V.TableNear - .5f),
-                new Vector3(-1.1f, V.TableTop, 3.5f), new Vector3(1.1f, V.TableTop, 3.5f), new Vector3(-.6f, V.RimY, 2.6f), new Vector3(.6f, V.RimY, 2.6f),
-                V.W(apex)
-            };
-            float lo = .5f, hiD = 15f; bool portrait = _cam.aspect < 1;
-            for (int i = 0; i < 30; i++)
-            {
-                float d = (lo + hiD) / 2;
-                _cam.transform.localPosition = target - rot * Vector3.forward * d; _cam.transform.localRotation = rot;
-                bool fits = pts.All(p => { var v = _cam.WorldToViewportPoint(transform.TransformPoint(p)); return v.z > 0 && v.x > .03f && v.x < .97f && v.y > (portrait ? .3f : .2f) && v.y < .88f; });
-                if (fits) hiD = d; else lo = d;
-            }
-            _cam.transform.localPosition = target - rot * Vector3.forward * hiD; _cam.transform.localRotation = rot;
+            // Landscape (the renderings): low and close at the thrower's end, right of centre, Bootman's shoulder and
+            // throwing arm at the left of the frame, cups and the red door ahead. Portrait: higher and farther back so
+            // the full width of the table still fits. In-between aspects blend the two.
+            float k = Mathf.InverseLerp(.8f, 1.35f, _cam.aspect);
+            var pos = Vector3.Lerp(new Vector3(.3f, 2.35f, -3.7f), new Vector3(.9f, 1.74f, -1.8f), k);
+            var look = Vector3.Lerp(new Vector3(0, .95f, 1.7f), new Vector3(-.05f, 1.0f, 2.0f), k);
+            _cam.fieldOfView = Mathf.Lerp(62, 48, k);
+            _cam.transform.localPosition = pos; _cam.transform.localRotation = Quaternion.LookRotation(look - pos);
         }
 
         // ---------------------------------------------------------------- flow
@@ -436,13 +433,25 @@ namespace Bootman.Game
             }
         }
 
+        /// <summary>Bootman stands at the left of the thrower's end, turned toward the rack, with the ball in his right
+        /// hand: the hand holds the resting ball, draws back with it while the player pulls (the wind-up), flicks
+        /// forward along the aim on release and follows through, then returns for the next ball. The arc therefore
+        /// starts at his hand.</summary>
         void UpdateBootman(float dt)
         {
             _releaseT += dt;
             float windup = _g.Dragging ? .3f + .7f * (float)_g.Power : 0f;
-            float release = _releaseT < .18f ? _releaseT / .18f : _releaseT < .7f ? 1f : Mathf.Clamp01(1 - (_releaseT - .7f) / .4f);
-            _bootman.PoseThrow(windup, release);
-            _bootman.transform.localRotation = Quaternion.Euler(0, (float)_g.Angle * .6f, 0);
+            float release = _releaseT < .14f ? _releaseT / .14f : _releaseT < .6f ? 1f : Mathf.Clamp01(1 - (_releaseT - .6f) / .45f);
+            _bootman.PoseThrow(windup * .25f, release * .5f);
+            _bootman.transform.localRotation = Quaternion.Euler(0, 24 + (float)_g.Angle * .5f, 0);
+            if (_armIk == null) return;
+            var aim = Quaternion.Euler(0, (float)_g.Angle, 0) * Vector3.forward;
+            var hold = Rest();
+            var follow = V.W(new PongVec(0, 0, PongGame.Height)) + aim * .22f + Vector3.up * .12f;
+            var ballAt = Vector3.Lerp(hold, follow, Mathf.SmoothStep(0, 1, release));
+            // the wrist sits just behind and under the ball
+            _armIk.Target = transform.TransformPoint(ballAt - aim * .07f + Vector3.down * .035f);
+            _armIk.Weight = _g.Phase == PongPhase.Done ? 0 : 1;
         }
     }
 }

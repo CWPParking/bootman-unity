@@ -93,11 +93,22 @@ namespace Bootman.Tests
                 yield return null;
                 Assert.AreEqual(0, d.Game.Attempts);
                 Assert.IsNull(d.Game.Flight);
+                // Wind-up: while the player pulls, the ball (and his hand with it) draws back toward him.
+                float restZ = d.BallLocal.z;
+                d.TestHoldDrag(new Vector2(20, 70));
+                yield return Frames(3);
+                Assert.Less(d.BallLocal.z, restZ - .15f, "ball is drawn back during the pull");
+                Assert.That(d.HandToBall, Is.InRange(0f, .16f), "hand stays on the ball through the wind-up");
+                Shot(d, "02a-windup");
+                d.TestCancelDrag();
+                yield return null;
+                Assert.AreEqual(0, d.Game.Attempts, "cancelled wind-up costs no shot");
 
                 // Front cup: the landing ring turns "on target", then the live ball follows the same curve.
                 Assert.IsTrue(d.TestAimCup(5));
                 yield return Frames(2);
                 Assert.IsTrue(d.LandingRingOnTarget, "landing ring highlights the cup it will drop into");
+                Assert.That(d.HandToBall, Is.InRange(0f, .16f), "Bootman holds the ball: the arc starts at his hand");
                 Shot(d, "02-aim");
                 Shot(d, "02-aim-portrait", 720, 1280);
                 Assert.IsTrue(d.TestThrow());
@@ -144,6 +155,8 @@ namespace Bootman.Tests
                 yield return Frames(5);
                 Assert.AreEqual(1, host.TimesPlayed("pong"), "recorded once, not every frame");
                 Assert.AreEqual(600, host.BestScore("pong"));
+                yield return WaitFor(() => !d.CupVisible(4), 3, "last cup cleared away");
+                yield return Frames(5);
                 Shot(d, "06-table-cleared");
 
                 // Replay: clean round state, personal best kept.
