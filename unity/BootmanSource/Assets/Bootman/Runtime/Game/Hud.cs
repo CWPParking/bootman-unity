@@ -16,6 +16,8 @@ namespace Bootman.Game
     public sealed class SheetModel
     {
         public string Key, Title, Subtitle, Headline, Quote, QuoteBy, Note; public Tone HeadlineTone = Tone.Neutral;
+        /// <summary>Optional close-up picture (Resources path, e.g. "Art/clamp-closeup") and its height in UI points.</summary>
+        public string Art; public float ArtHeight = 120;
         public List<EvidenceCheck> Checks = new List<EvidenceCheck>();
         public List<SheetButton> Buttons = new List<SheetButton>();
     }
@@ -160,6 +162,8 @@ namespace Bootman.Game
             var titles = new VisualElement(); titles.Add(L(m.Title, 20, Cream, true));
             if (!string.IsNullOrEmpty(m.Subtitle)) titles.Add(S(L(m.Subtitle.ToUpperInvariant(), 11, Muted, true), s => s.marginTop = 2));
             head.Add(titles); _sheet.Add(head);
+            var art = string.IsNullOrEmpty(m.Art) ? null : Resources.Load<Texture2D>(m.Art);
+            if (art != null) _sheet.Add(S(new Image { image = art, scaleMode = ScaleMode.ScaleToFit, name = "sheet-art" }, s => { s.height = m.ArtHeight; s.marginTop = 8; Radius(s, 10); }));
             if (!string.IsNullOrEmpty(m.Headline))
             {
                 var c = m.HeadlineTone == Tone.Bad ? Red : m.HeadlineTone == Tone.Good ? Green : m.HeadlineTone == Tone.Unknown ? Gold : Teal;
@@ -226,9 +230,16 @@ namespace Bootman.Game
             if (logo != null) tag.Add(S(new Image { image = logo, scaleMode = ScaleMode.ScaleToFit }, s => { s.width = 26; s.height = 26; s.marginRight = 8; }));
             tag.Add(L("YOUR PARKING EMPIRE STARTS HERE", 11, Muted, true));
             card.Add(tag);
-            card.Add(S(L("THE", 18, Cream, true), s => s.marginTop = 10));
-            card.Add(L("BOOTMAN.", 52, Gold, true));
-            card.Add(S(L("Welcome to the only business where repeat customers pretend we’ve never met.", 19, Color.white, true), s => s.marginTop = 4));
+            // Title block with the canonical Bootman cutout standing beside it.
+            var titleRow = S(new VisualElement(), s => { s.flexDirection = FlexDirection.Row; s.alignItems = Align.FlexEnd; });
+            var titleCol = S(new VisualElement(), s => { s.flexGrow = 1; s.flexShrink = 1; });
+            titleCol.Add(S(L("THE", 18, Cream, true), s => s.marginTop = 10));
+            titleCol.Add(L("BOOTMAN.", 52, Gold, true));
+            titleCol.Add(S(L("Welcome to the only business where repeat customers pretend we’ve never met.", 19, Color.white, true), s => s.marginTop = 4));
+            titleRow.Add(titleCol);
+            var cutout = Resources.Load<Texture2D>("Art/bootman-cutout");
+            if (cutout != null) titleRow.Add(S(new Image { image = cutout, scaleMode = ScaleMode.ScaleToFit, name = "landing-bootman" }, s => { s.width = 96; s.height = 168; s.flexShrink = 0; s.marginLeft = 6; }));
+            card.Add(titleRow);
             card.Add(S(L("Spot the violation. Fit the boots. Handle the drama. Build your parking empire, one car at a time.", 14, Muted), s => s.marginTop = 8));
             var status = S(new VisualElement(), s => { s.backgroundColor = new Color(1, 1, 1, .06f); Radius(s, 12); Pad(s, 10, 12); s.marginTop = 12; Border(s, 1, new Color(1, 1, 1, .1f)); });
             status.Add(L(hasSave ? "Your shift is waiting." : "Your first contract: the " + Bootman.Domain.Businesses.FrontLotCafe + " front lot.", 15, Cream, true));

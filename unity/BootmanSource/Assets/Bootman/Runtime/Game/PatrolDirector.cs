@@ -400,6 +400,7 @@ namespace Bootman.Game
                 m.Note = profile.Note + (profile.Eligible ? "" : " Enforcement is disabled for this vehicle.");
                 if (profile.Eligible)
                 {
+                    m.Art = "Art/clamp-closeup"; m.ArtHeight = 110;
                     if (!can) m.Note = busyNote ?? why;
                     m.Buttons.Add(new SheetButton { Label = "INSTALL 2 DRIVER-SIDE BOOTS", Enabled = can, Style = ButtonStyle.Danger, OnClick = () => DoInstall(job.SlotId) });
                 }
@@ -412,6 +413,7 @@ namespace Bootman.Game
                 m.Subtitle = $"{where} · booted";
                 m.Headline = $"Removal call in {secs}s"; m.HeadlineTone = Tone.Neutral;
                 m.Note = "Both driver-side boots are on. The driver will call when they come back.";
+                m.Art = "Art/sedan-two-clamps"; m.ArtHeight = 100;
             }
             else if (job.Customer.NeedsGreeting)
             {

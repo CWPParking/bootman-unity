@@ -152,17 +152,17 @@ namespace Bootman.Game
                 if (i == 0) continue;
                 Shapes.Box("Window", cafe, new Vector3(i * 2.2f, 1.6f, -.02f), new Vector3(1.8f, 2.2f, .05f), glass);
             }
-            Shapes.Box("Door", cafe, new Vector3(0, 1.3f, -.03f), new Vector3(1.6f, 2.6f, .06f), Mats.Get("#28462f", .5f));
-            var awning = Mats.Get("#1e6b3c", .3f);
+            Shapes.Box("Door", cafe, new Vector3(0, 1.3f, -.03f), new Vector3(1.6f, 2.6f, .06f), Mats.Get("#5a3320", .5f));
+            var awning = Mats.Get("#8a4b2a", .3f); // warm brown/orange: original look, not a coffee-chain green
             Shapes.Box("AwningL", cafe, new Vector3(-6.6f, 3.1f, -.6f), new Vector3(11f, .15f, 1.4f), awning, new Vector3(-15, 0, 0));
             Shapes.Box("AwningR", cafe, new Vector3(6.6f, 3.1f, -.6f), new Vector3(11f, .15f, 1.4f), awning, new Vector3(-15, 0, 0));
-            Shapes.Box("SignBoard", cafe, new Vector3(0, 3.75f, -.1f), new Vector3(7f, .8f, .12f), Mats.Get("#1e6b3c", .4f));
+            Shapes.Box("SignBoard", cafe, new Vector3(0, 3.75f, -.1f), new Vector3(7f, .8f, .12f), Mats.Get("#5a3320", .4f));
             Shapes.Text("SignText", cafe, new Vector3(0, 3.75f, -.2f), FrontLot.Property.ToUpperInvariant(), Color.white, .42f, 0, false);
             Shapes.Box("RoofUnitA", cafe, new Vector3(-6, 4.9f, 6), new Vector3(1.4f, .8f, 1.4f), Mats.Get("#b8b8b8", .3f, true));
             Shapes.Box("RoofUnitB", cafe, new Vector3(6, 4.9f, 6), new Vector3(1.4f, .8f, 1.4f), Mats.Get("#b8b8b8", .3f, true));
 
             // Patio tables with umbrellas on the sidewalk
-            var umbrella = Mats.Get("#1e7a45", .3f); var table = Mats.Get("#4a3b2e", .3f);
+            var umbrella = Mats.Get("#d9822b", .3f); var table = Mats.Get("#4a3b2e", .3f);
             foreach (var x in new[] { -8f, -4.5f, 4.5f, 8f })
             {
                 var t = Shapes.Node("PatioTable", root, new Vector3(x, .12f, FrontLot.MaxZ + 2.6f)).transform;

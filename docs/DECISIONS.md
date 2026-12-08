@@ -14,3 +14,4 @@
 11. (Unity #4) Walking legs use the source's 3.3 m/s divisor without the 1–3 s clamp, because the Unity lot is larger than the web lot. Presentation only; rules unchanged.
 12. (Firebase #1) Leaderboard trust model: scores are server-recorded, rate-limited client reports (max one collection per 8 s), labelled `rate-limited-client-report`, opt-in only, demo progress excluded. Not cheat-proof.
 13. (Branding) 2026-12-08 Chris: replace real brand names with original names (Neighborhood Cafe, Corner Care Pharmacy, Harvest Lane Market, Sunrise Fuel, generic food delivery). Red Door Tavern and Bar stays. Area ids unchanged. See Runtime/Domain/Businesses.cs.
+14. (Art) 2026-12-08 Chris's closeup images: shipped as UI art in Resources/Art (downscaled: cutout 394 px wide, sedan 900 px, clamp close-up 640 px JPG) rather than 3D textures. Turnaround kept as a reference only. Energy drink in the web game ("XS Summit") is to be called "Summit Charge" when ported.

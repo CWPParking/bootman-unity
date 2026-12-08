@@ -8,3 +8,7 @@ Current Unity art is primitive placeholder geometry built in code. Needed, match
 5. **Front lot kit**: cafe building with awnings and patio sets, signs (paid parking entrance, customer parking/pay to park, accessible, reserved, delivery 30 min), pay station, trees, shrubs, street lamps, ground decals (FIRE LANE / NO PARKING stencils, accessible symbol, hatching).
 6. **Audio**: clamp clunk, lock click, cash "cha-ching", footsteps, car door/engine, UI taps.
 License each asset for commercial mobile/web use and record it in a license manifest.
+
+## Received 2026-12-08: closeup / in-game art
+- `bootman-turnaround-front-side-back.png`: front/side/back reference. Use it to check the rigged model's texture (cap emblem front only, plain back of polo, holster on right hip, keys left of buckle). Still wanted: authored walk, kneel and install clips.
+- `bootman-fullbody-cutout-transparent.png`, `sedan-two-clamps-cutout.png`, `clamp-on-alloy-wheel-closeup.png`: in use as UI art (Resources/Art).
