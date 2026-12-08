@@ -209,7 +209,7 @@ namespace Bootman.Game.Ui
             var drink = Card(xs.Name, xs.Description, MenuText.Credits(xs.Price));
             if (energy.BootsRemaining > 0 || energy.CollectionsRemaining > 0) Note(drink, "Active: " + energy.BootsRemaining + " boosted installs and " + energy.CollectionsRemaining + " boosted collections left.", Gold);
             var avail = Note(drink, "");
-            var buyDrink = Btn(drink, "BUY ENERGY DRINK", ButtonStyle.Gold, true, () => Buy("xs"));
+            var buyDrink = Btn(drink, "BUY " + xs.Name.ToUpperInvariant(), ButtonStyle.Gold, true, () => Buy("xs"));
             Action liveDrink = () =>
             {
                 var st = S; var a = ShopRules.EnergyAvailable(st, _ctx.NowMs());
