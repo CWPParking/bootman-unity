@@ -167,7 +167,7 @@ namespace Bootman.Game.Ui
             bool gear = false; foreach (var e in s.Equipment.Entries) if (e.Pending && now >= e.ReadyAt) gear = true;
             var req = Community.Current(s);
             Badge(MenuScreen.Gear, gear);
-            Badge(MenuScreen.Alex, s.Rookie.ReportOpen || Alex.Unlocked(s) && !s.Rookie.Hired);
+            Badge(MenuScreen.Alex, s.Rookie.ReportOpen || s.Rookie.ExplanationPending || Alex.Unlocked(s) && !s.Rookie.Hired);
             Badge(MenuScreen.Phone, req != null && req.Stage == "asking" || Rival.Current(s) != null);
             Badge(MenuScreen.Shop, ShopRules.EnergyIntroAvailable(s));
         }
@@ -405,7 +405,8 @@ namespace Bootman.Game.Ui
                 else Note(c, MenuText.Coaching(r.Coaching));
                 Btn(c, "GOT IT", ButtonStyle.Primary, true, () => { if (_ctx.Commands.AlexCloseReport()) Done("Alex is back on patrol."); });
             }
-            var status = Card("On the job", r.Pending.Present ? (r.Pending.Stage == AlexStage.Question ? "Alex is asking about a car. Answer him on the lot." : "Alex booted a car and is waiting for the driver.") : r.Help.Present ? "Alex is calling you for help." : "Alex is looking for his next car.");
+            BuildAlexPatrol(s);
+            var status = Card("On the job", AlexPatrol.Assigned(s) ? "Alex is patrolling on his own. He settles every job himself and keeps his commission." : r.Pending.Present ? (r.Pending.Stage == AlexStage.Question ? "Alex is asking about a car. Answer him on the lot." : "Alex booted a car and is waiting for the driver.") : r.Help.Present ? "Alex is calling you for help." : "Alex is looking for his next car.");
             var stock = Alex.BootStock(s);
             Stat(status, "Alex's boots ready", stock.Ready + " of " + stock.Capacity);
             Bar(status, Gold)(stock.Capacity > 0 ? stock.Ready / (float)stock.Capacity : 0);
@@ -419,6 +420,60 @@ namespace Bootman.Game.Ui
             Stat(totals, "Kept by you", MenuText.Credits(r.Gross - r.CommissionTotal));
             var gear = Card("Alex's equipment", "His own shoes, toolkit and training clipboard make him faster and sharper.");
             Btn(gear, "OPEN ALEX'S EQUIPMENT", ButtonStyle.Secondary, true, () => { _gearOwner = Alex.Id; Open(MenuScreen.Gear); });
+        }
+
+        static string AlexStageText(GameState s)
+        {
+            var a = s.Rookie.Autopilot; var slot = Lots.Get(a.SlotId);
+            string bay = slot == null ? "" : slot.Bay > 0 ? " at bay " + slot.Bay : " in the fire lane";
+            switch (a.Stage)
+            {
+                case "inspecting": return "Inspecting a car" + bay + ".";
+                case "installing": return "Fitting boots" + bay + ".";
+                case "waiting": return "Booted a car" + bay + " and waiting for the driver's call.";
+                case "collecting": return "Talking to the driver" + bay + ".";
+                case "help": return "Explaining himself to the driver" + bay + ".";
+                default: return "Looking for a violation.";
+            }
+        }
+
+        void AlexRefused(string reason) => Refuse(reason == "finish-job" ? "Alex has to finish the job in hand first." : reason == "locked" ? "That lot is not unlocked yet." : "Alex cannot do that right now.");
+
+        // Alex patrolling a lot by himself: send him, move him, call him back, and hear his excuses.
+        void BuildAlexPatrol(GameState s)
+        {
+            var r = s.Rookie; var cmd = _ctx.Commands; bool solo = AlexPatrol.Assigned(s);
+            if (r.ExplanationPending)
+            {
+                var e = Card("Alex has some explaining to do", null, "NEW");
+                if (r.LastResult != null && r.LastResult.Present)
+                {
+                    Note(e, MenuText.AlexResult(r.LastResult));
+                    int i = r.LastResult.ExcuseIndex;
+                    if (i >= 0 && i < Alex.Excuses.Length) { Note(e, "Alex: “" + Alex.Excuses[i].Line + "”", Gold); Note(e, "Bootman: “" + Alex.Excuses[i].Reply + "”"); }
+                }
+                Note(e, "He stays put until you have heard him out.", Muted);
+                Btn(e, "HEAR HIM OUT", ButtonStyle.Primary, true, () => { if (cmd.AlexHearExplanation()) Done("Alex is back on patrol."); });
+            }
+            var area = solo ? Areas.Get(r.AssignedLot) : null;
+            var c = Card("Solo patrol", solo
+                ? "Alex is patrolling the " + (area != null ? area.Name : r.AssignedLot) + " (" + Businesses.ForArea(r.AssignedLot) + ") on his own."
+                : "Alex is working beside you and asks before he boots. Send him to a lot and he patrols it alone.", solo ? "ON" : null);
+            if (solo)
+            {
+                var line = Note(c, AlexStageText(s), Gold);
+                _live.Add(() => line.text = AlexStageText(S));
+                Btn(c, "STOP PATROL", ButtonStyle.Secondary, true, () => { var res = cmd.AlexStopPatrol(); if (res.Ok) Done("Alex is back at your side."); else AlexRefused(res.Reason); });
+            }
+            else
+                Btn(c, "START PATROL HERE", ButtonStyle.Gold, true, () => { var res = cmd.AlexStartPatrol(); if (res.Ok) Done("Alex is patrolling on his own.", Gold); else AlexRefused(res.Reason); });
+            foreach (var (lot, unlocked, here) in cmd.LotRows())
+            {
+                if (!unlocked || solo && lot.Id == r.AssignedLot) continue;
+                var row = Card(lot.Name, Businesses.ForArea(lot.Id) + (here ? ". You are here." : "."));
+                var id = lot.Id; var name = lot.Name;
+                Btn(row, solo ? "MOVE ALEX HERE" : "SEND ALEX HERE", ButtonStyle.Primary, true, () => { var res = cmd.AlexAssign(id); if (res.Ok) Done("Alex is heading to the " + name + "."); else AlexRefused(res.Reason); });
+            }
         }
 
         // ------------------------------------------------------------------ phone: community and rival
