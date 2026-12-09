@@ -308,6 +308,20 @@ namespace Bootman.Game.Ui
                 Choices(uc, shirts);
             }
 
+            // Santa Patrol costume: pieces come only from found scratch tickets. A wardrobe of collectibles: the approved
+            // navy uniform is what Bootman wears on the lot (docs/GAME_REQUIREMENTS.md), so nothing here changes the rig.
+            var w = _ctx.Commands.Wardrobe;
+            var santa = Card("Santa Patrol costume", w.Unlocked.Count + " of " + Holiday.Parts.Length + " pieces collected. Pieces turn up in lucky tickets you find on the lot.", Holiday.Complete(s) ? "COMPLETE" : null);
+            foreach (var part in Holiday.Parts)
+            {
+                string id = part.Id, name = part.Name; bool owned = w.Unlocked.Contains(id), worn = w.Equipped.Contains(id);
+                Btn(santa, name.ToUpperInvariant() + ": " + (worn ? "WEARING" : owned ? "TAP TO WEAR" : "FIND IN LUCKY TICKETS"), worn ? ButtonStyle.Gold : ButtonStyle.Secondary, owned,
+                    () => { bool was = _ctx.Commands.Wardrobe.Equipped.Contains(id); if (_ctx.Commands.HolidayWear(id)) Done(was ? name + " put away." : name + " picked out."); });
+            }
+            if (Holiday.Complete(s) && w.Equipped.Count < Holiday.Parts.Length) Btn(santa, "WEAR COMPLETE COSTUME", ButtonStyle.Primary, true, () => { if (_ctx.Commands.HolidayWear(Holiday.Full)) Done("Complete Santa costume picked out.", Gold); });
+            if (w.Equipped.Count > 0) Btn(santa, "BACK TO WORK UNIFORM", ButtonStyle.Secondary, true, () => { if (_ctx.Commands.HolidayWear(Holiday.None)) Done("Back to the work uniform."); });
+            if (w.Unlocked.Count > 0) Note(santa, "Your pick is saved in the wardrobe. On patrol Bootman stays in his work uniform.", Muted);
+
             Section("Company car");
             var decal = ShopRules.Item("decal"); bool ownsDecal = s.Shop.Owned.Contains("decal");
             var dc = Card(decal.Name, decal.Description, ownsDecal ? "OWNED" : MenuText.Credits(decal.Price));
@@ -520,14 +534,25 @@ namespace Bootman.Game.Ui
             paper.Add(Hud.S(Hud.L("LUCKY BOOT", 15, Deep, true), st => { st.unityTextAlign = TextAnchor.MiddleCenter; st.marginBottom = 5; st.flexShrink = 0; }));
             var window = Hud.S(new VisualElement { name = "scratch-window" }, st => { st.height = wide ? 112 : 132; st.flexShrink = 0; st.backgroundColor = Cream; Hud.Radius(st, 6); st.justifyContent = Justify.Center; st.alignItems = Align.Center; st.overflow = Overflow.Hidden; });
             int credits = ScratchTickets.Prizes[t.PrizeIndex].credits;
-            window.Add(Hud.L(PrizeText(t.PrizeIndex), 30, credits > 0 ? Green : Deep, true));
-            window.Add(Hud.L(credits > 0 ? "WINNER" : "Better luck next time", 13, Deep, credits > 0));
+            // A quarter of found tickets carry a piece of the Santa Patrol costume instead of credits
+            var clothing = string.IsNullOrEmpty(t.HolidayPrize) ? null : Holiday.Prize(t.HolidayPrize);
+            if (clothing != null)
+            {
+                window.Add(Hud.S(Hud.L(clothing.Name.ToUpperInvariant(), clothing.Name.Length > 12 ? 20 : 28, Red, true), st => st.unityTextAlign = TextAnchor.MiddleCenter));
+                window.Add(Hud.L("WINNER: SANTA PATROL COSTUME", 12, Deep, true));
+            }
+            else
+            {
+                window.Add(Hud.L(PrizeText(t.PrizeIndex), 30, credits > 0 ? Green : Deep, true));
+                window.Add(Hud.L(credits > 0 ? "WINNER" : "Better luck next time", 13, Deep, credits > 0));
+            }
             foreach (var line in window.Children()) line.style.flexShrink = 0;
             paper.Add(window); layout.Add(paper); layout.Add(side); c.Add(layout);
 
             if (t.Revealed)
             {
-                Note(side, credits > 0 ? "You won " + MenuText.Credits(credits) + ". It is already in your wallet." : "Nothing on this one.", credits > 0 ? Green : Cream);
+                if (clothing != null) Note(side, "You won the " + clothing.Name + ". It is in your wardrobe: Shop, Uniform.", Gold);
+                else Note(side, credits > 0 ? "You won " + MenuText.Credits(credits) + ". It is already in your wallet." : "Nothing on this one.", credits > 0 ? Green : Cream);
                 if (g.Queued.Count > 0) Btn(side, "NEXT TICKET", ButtonStyle.Gold, true, () => { if (_ctx.Commands.ScratchOpenNext().Ok) { _ctx.Changed?.Invoke(); Rebuild(); } });
                 Btn(side, "DONE", g.Queued.Count > 0 ? ButtonStyle.Secondary : ButtonStyle.Primary, true, Close);
             }
@@ -602,7 +627,9 @@ namespace Bootman.Game.Ui
         {
             if (!r.Ok) { Rebuild(); return; }
             _scratching = false;
-            Done(r.Credits > 0 ? "Scratch ticket #" + r.Number + ": +" + MenuText.Credits(r.Credits) + "!" : "Scratch ticket #" + r.Number + ": no prize this time.", r.Credits > 0 ? Green : Cream);
+            var clothing = string.IsNullOrEmpty(r.HolidayPrize) ? null : Holiday.Prize(r.HolidayPrize);
+            if (clothing != null) Done("Scratch ticket #" + r.Number + ": you won the " + clothing.Name + "!", Gold);
+            else Done(r.Credits > 0 ? "Scratch ticket #" + r.Number + ": +" + MenuText.Credits(r.Credits) + "!" : "Scratch ticket #" + r.Number + ": no prize this time.", r.Credits > 0 ? Green : Cream);
         }
 
         // ------------------------------------------------------------------ phone: community and rival
