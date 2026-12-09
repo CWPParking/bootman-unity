@@ -195,6 +195,7 @@ namespace Bootman.Tests
             Assert.IsTrue(s.Scratch.Active.Present && !s.Scratch.Active.Revealed, "an unrevealed ticket waits");
             var box = foil.worldBound;
             Assert.Greater(box.width, 50f, "foil laid out");
+            Assert.Greater(box.height, 60f, "foil has real height (landscape layout must not squash it)");
             SendPointer<PointerDownEvent>(foil, EventType.MouseDown, new Vector2(box.xMin + 2, box.yMin + 2));
             for (int row = 0; row < 8 && !s.Scratch.Active.Revealed; row++)
             {
