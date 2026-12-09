@@ -11,6 +11,18 @@ namespace Bootman.QaTests
         const long T0 = 1_800_000_000_000;
         static GameState Started() { var s = PatrolEngine.Fresh(); PatrolEngine.StartShift(s); return s; }
         static void Ok(GameState s, string step) => Assert.IsNull(PatrolEngine.Validate(s), step);
+        bool _purchases;
+        // GAME_REQUIREMENTS: found tickets only. The old purchase rule stays behind a static switch; these attacks turn it on.
+        [SetUp] public void Enable() { _purchases = ScratchTickets.PurchasesEnabled; ScratchTickets.PurchasesEnabled = true; }
+        [TearDown] public void Restore() => ScratchTickets.PurchasesEnabled = _purchases;
+
+        [Test]
+        public void TicketsCannotBeBoughtByDefault()
+        {
+            ScratchTickets.PurchasesEnabled = false; var s = Started(); int c = s.Credits;
+            Assert.AreEqual("disabled", ScratchTickets.Buy(s, T0, new Fixed(.1)).Reason); Assert.AreEqual(c, s.Credits);
+            Assert.IsFalse(ScratchTickets.Available(s, T0).Ready); Ok(s, "nothing bought");
+        }
 
         [Test]
         public void WheelSpinsOncePerMinuteAndSurvivesClockRollback()
