@@ -18,6 +18,7 @@
     <Compile Include="Core/**/*.cs" Condition="Exists('$(DomainDir)/Shop.cs')" />
     <Compile Include="Events/**/*.cs" Condition="Exists('$(DomainDir)/Rival.cs')" />
     <Compile Include="Maint/**/*.cs" Condition="Exists('$(DomainDir)/Maintenance.cs')" />
+    <Compile Include="Luck/**/*.cs" Condition="Exists('$(DomainDir)/Luck.cs')" />
     <Compile Include="Lots/**/*.cs" Condition="Exists('$(DomainDir)/Lots.cs')" />
     <Compile Include="Town/**/*.cs" Condition="Exists('$(DomainDir)/TownEvents.cs')" />
     <Compile Include="Derby/**/*.cs" Condition="Exists('$(DomainDir)/Derby.cs') And $([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/$(DomainDir)/Derby.cs').Contains('derby-v2'))" />
