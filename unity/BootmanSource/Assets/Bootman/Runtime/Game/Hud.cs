@@ -272,7 +272,8 @@ namespace Bootman.Game
                 if (i >= chips.Count) { l.style.display = DisplayStyle.None; continue; }
                 var c = chips[i]; l.style.display = DisplayStyle.Flex; l.text = c.text; l.style.backgroundColor = c.color;
                 float x = c.screen.x * size.x / Screen.width, y = (Screen.height - c.screen.y) * size.y / Screen.height;
-                l.style.left = x - 50; l.style.top = Mathf.Max(ChipTopLimit, y - 12); l.style.width = 100; // never over the stat bar
+                if (y - 12 < ChipTopLimit) { l.style.display = DisplayStyle.None; continue; } // off the top: never over the stat bar or toasts
+                l.style.left = x - 50; l.style.top = y - 12; l.style.width = 100;
             }
         }
 

@@ -661,6 +661,7 @@ namespace Bootman.Game
             {
                 if (job.Status == JobStatus.Vacant || !_cars.TryGetValue(job.Vehicle.Serial, out var view) || !view) continue;
                 if (_animating.Contains(job.Vehicle.Serial) && _busyId != job.SlotId) continue;
+                if (job.SlotId == _selected && _hud.SheetVisible) continue; // the sheet already says it
                 string text = null; Color c = Hud.Cream;
                 if (job.Status == JobStatus.Booted) { if (job.Wait > 0) { text = $"Booted · {Mathf.CeilToInt(job.Wait)}s"; c = Hud.Gold; } else { text = job.Customer.NeedsGreeting ? "Driver upset" : job.Customer.CrashCase && job.Customer.CrashStage != CrashStage.Ready ? "Crash!" : "Driver ready"; c = Hud.Cream; } }
                 else if (job.Inspected) { var p = PatrolEngine.Profile(job); text = p.Eligible ? "Violation" : "Leave it"; c = p.Eligible ? Mats.Hex("#ff8a7f") : Mats.Hex("#7fe09a"); }
