@@ -1157,7 +1157,7 @@ namespace Bootman.Tests
         [Test]
         public void ArtPlanCoordinatesAreHeldForEveryOtherLotBay()
         {
-            CollectionAssert.AreEqual(new[] { -3.5f, -5f, 90f }, Lots.Plan("courtyard", 1)); CollectionAssert.AreEqual(new[] { -2.75f, -9.5f, 90f }, Lots.Plan("service", 20));
+            CollectionAssert.AreEqual(new[] { -3.5f, -5f, 90f }, Lots.Plan("courtyard", 1)); CollectionAssert.AreEqual(new[] { -4.35f, 16.8f, 0f }, Lots.Plan("service", 20)); CollectionAssert.AreEqual(new[] { -2.75f, -6.5f, 90f }, Lots.Plan("service", 18));
             CollectionAssert.AreEqual(new[] { -10.8f, 2f, 180f }, Lots.Plan("market", 8)); Assert.IsTrue(Lots.PlanFireLane("market-08")); Assert.IsTrue(Lots.PlanFireLane("service-10"));
             foreach (var area in Areas.Core.Where(a => a.Id != "front"))
             {
