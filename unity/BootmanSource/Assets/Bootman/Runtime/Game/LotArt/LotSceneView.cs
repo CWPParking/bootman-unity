@@ -23,7 +23,12 @@ namespace Bootman.Game.LotArt
                     case PrimKind.Box: Shapes.Box(p.Name, g, pos, new Vector3(p.Sx, p.Sy, p.Sz), Mats.Get(p.Color, p.Smooth, p.Metallic), euler); break;
                     case PrimKind.Cyl: Shapes.Cyl(p.Name, g, pos, p.Sx, p.Sy, Mats.Get(p.Color, p.Smooth, p.Metallic), euler); break;
                     case PrimKind.Ball: Shapes.Ball(p.Name, g, pos, new Vector3(p.Sx, p.Sy, p.Sz), Mats.Get(p.Color, p.Smooth)); break;
-                    case PrimKind.Text: Shapes.Text(p.Name, g, pos, p.Text, Mats.Hex(p.Color), p.TextSize, p.Ry, p.Flat); break;
+                    case PrimKind.Text: 
+                    {
+                        var t = Shapes.Text(p.Name, g, pos, p.Text, Mats.Hex(p.Color), p.TextSize, p.Ry, p.Flat);
+                        if (!p.Flat && p.Rx != 0) t.transform.localEulerAngles = new Vector3(p.Rx, p.Ry, 0); // leaning sign
+                        break;
+                    }
                 }
             }
             return root;

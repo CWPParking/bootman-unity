@@ -78,7 +78,7 @@ namespace Bootman.Game.LotArt
             Add(p, 9, "paid", L, -2f, 90); Add(p, 4, "delivery30", R, -2f, 270);
             Add(p, 1, "double", L, -5f, 90); Add(p, 10, "double", R, -5f, 270);
             p.Bays.Add(new BayPlan { SlotId = "courtyard-firelane", Bay = 0, Zone = "fire", X = -12.2f, Z = 3f, Heading = 180f, FireLane = true });
-            p.Islands.Add(new IslandPlan { Kind = "planter", MinX = -.8f, MaxX = .8f, MinZ = -6.5f, MaxZ = 8.5f });
+            p.Islands.Add(new IslandPlan { Kind = "planter", MinX = -.5f, MaxX = .5f, MinZ = -6.5f, MaxZ = 8.5f });
             return p;
         }
 

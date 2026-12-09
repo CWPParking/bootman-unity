@@ -49,8 +49,25 @@ namespace Bootman.Game.LotArt
             Ground(s, p); Markings(s, p); Islands(s, p); Entrance(s, p);
             s.Group = "Building";
             switch (p.Style) { case "pharmacy": Pharmacy(s, p); break; case "tavernRear": TavernRear(s, p); break; case "market": MarketStore(s, p); break; }
+            RoofSign(s, p);
             Landscaping(s, p);
             return s;
+        }
+
+        // The patrol camera looks down from the south, so the wall signs are too small and too steep to read on arrival.
+        // A large board leaning back on the roof edge carries the business name toward that camera.
+        static void RoofSign(SceneList s, LotPlan p)
+        {
+            string board = p.Style == "pharmacy" ? "#ffffff" : p.Style == "market" ? "#2f6b45" : "#1c1412";
+            string ink = p.Style == "pharmacy" ? "#1f8a8a" : p.Style == "market" ? "#f4efe0" : "#f1d9a0";
+            float top = p.Style == "tavernRear" ? 5.8f : p.Style == "market" ? 5.2f : 4.8f, z = p.MaxZ + 6.4f;
+            string text = p.Property.ToUpperInvariant(); const float size = 1.9f, tilt = 40f;
+            float w = Math.Min(p.MaxX - p.MinX, text.Length * size * .40f + 2f), h = 2.1f;
+            float cy = top + .2f + Cos(tilt) * h / 2, cz = z + Sin(tilt) * h / 2;
+            s.Box("RoofSignBoard", 0, cy, cz, w, h, .14f, board, .3f, 0, tilt);
+            s.Box("RoofSignFrame", 0, cy - .02f, cz + .06f, w + .3f, h + .3f, .08f, p.Style == "pharmacy" ? "#1f8a8a" : "#c0241f", .3f, 0, tilt);
+            s.Label("RoofSignText", 0, cy + .1f, cz - .12f, text, ink, size, 0, false).Rx = tilt;
+            foreach (var x in new[] { -w / 2 + .6f, w / 2 - .6f }) s.Box("RoofSignStrut", x, top + .45f, cz + .9f, .12f, 1.1f, .12f, PoleGrey, .4f, 0, -25, true);
         }
 
         static void Ground(SceneList s, LotPlan p)
