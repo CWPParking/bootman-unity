@@ -38,7 +38,7 @@ namespace Bootman.Game.Ui
         static Color Gold => Hud.Gold; static Color Green => Hud.Green; static Color Red => Hud.Red; static Color Muted => Hud.Muted;
         static readonly Color CardBg = new Color(.09f, .22f, .30f), Track = new Color(.04f, .12f, .17f);
 
-        readonly MenuContext _ctx; readonly VisualElement _root, _toolbar, _modal, _scrollBody, _plain, _wrap; VisualElement _body; readonly Label _title, _wallet;
+        readonly MenuContext _ctx; readonly VisualElement _root, _toolbar, _modal, _scrollBody, _plain, _wrap, _card; VisualElement _body; readonly Label _title, _wallet;
         readonly Dictionary<MenuScreen, Button> _tools = new Dictionary<MenuScreen, Button>();
         readonly Dictionary<MenuScreen, VisualElement> _badges = new Dictionary<MenuScreen, VisualElement>();
         readonly List<Action> _live = new List<Action>();   // per-frame updaters of the open screen (timers, progress bars)
@@ -104,6 +104,7 @@ namespace Bootman.Game.Ui
             // With the scrollbar hidden, say plainly when there is more below
             _more = Hud.S(Hud.L("SCROLL FOR MORE", 11, Gold, true), s => { s.unityTextAlign = TextAnchor.MiddleCenter; s.marginTop = 4; s.flexShrink = 0; s.backgroundColor = Deep; Hud.Radius(s, 8); Hud.Pad(s, 3, 8); s.alignSelf = Align.Center; s.visibility = Visibility.Hidden; });
             _more.name = "menu-more"; _more.pickingMode = PickingMode.Ignore; card.Add(_more);
+            _card = card;
             _modal.Add(card); _root.Add(_modal);
             _modal.RegisterCallback<PointerDownEvent>(e => { if (e.target == _modal) Close(); }); // tap outside the card closes
             UpdateBadges();
@@ -191,6 +192,8 @@ namespace Bootman.Game.Ui
             var s = S; _seenRevision = s.Revision; _live.Clear(); _scrollBody.Clear(); _plain.Clear();
             bool scratch = Current == MenuScreen.Scratch;
             _body = scratch ? _plain : _scrollBody; _scratchSig = ScratchSignature(s); _scratchPending.Clear();
+            // The scratch card cannot scroll (drags scratch), so it gets the tallest card the screen allows
+            _card.style.height = Length.Percent(scratch ? 92 : 74); _card.style.marginBottom = scratch ? 0 : 28;
             _wrap.style.display = scratch ? DisplayStyle.None : DisplayStyle.Flex; _plain.style.display = scratch ? DisplayStyle.Flex : DisplayStyle.None;
             _wallet.text = MenuText.Credits(s.Credits);
             switch (Current)
@@ -510,12 +513,13 @@ namespace Bootman.Game.Ui
             var c = Card("Ticket #" + t.Number, t.Revealed ? null : "Rub the silver panel to scratch it off.", g.Queued.Count > 0 ? "+" + g.Queued.Count + " MORE" : null);
 
             // The ticket: gold paper, cream prize window, silver foil on top
-            var paper = Hud.S(new VisualElement { name = "scratch-ticket" }, st => { st.backgroundColor = Gold; Hud.Radius(st, 12); Hud.Pad(st, 8, 8); st.marginTop = 8; Hud.Border(st, 2, Deep); });
-            paper.Add(Hud.S(Hud.L("LUCKY BOOT", 15, Deep, true), st => { st.unityTextAlign = TextAnchor.MiddleCenter; st.marginBottom = 5; }));
-            var window = Hud.S(new VisualElement { name = "scratch-window" }, st => { st.height = 132; st.backgroundColor = Cream; Hud.Radius(st, 6); st.justifyContent = Justify.Center; st.alignItems = Align.Center; st.overflow = Overflow.Hidden; });
+            var paper = Hud.S(new VisualElement { name = "scratch-ticket" }, st => { st.backgroundColor = Gold; Hud.Radius(st, 12); Hud.Pad(st, 8, 8); st.marginTop = 8; Hud.Border(st, 2, Deep); st.flexGrow = 1; st.flexShrink = 1; st.maxHeight = 190; });
+            paper.Add(Hud.S(Hud.L("LUCKY BOOT", 15, Deep, true), st => { st.unityTextAlign = TextAnchor.MiddleCenter; st.marginBottom = 5; st.flexShrink = 0; }));
+            var window = Hud.S(new VisualElement { name = "scratch-window" }, st => { st.flexGrow = 1; st.flexShrink = 1; st.minHeight = 72; st.maxHeight = 132; st.backgroundColor = Cream; Hud.Radius(st, 6); st.justifyContent = Justify.Center; st.alignItems = Align.Center; st.overflow = Overflow.Hidden; });
             int credits = ScratchTickets.Prizes[t.PrizeIndex].credits;
             window.Add(Hud.L(PrizeText(t.PrizeIndex), 30, credits > 0 ? Green : Deep, true));
             window.Add(Hud.L(credits > 0 ? "WINNER" : "Better luck next time", 13, Deep, credits > 0));
+            foreach (var line in window.Children()) line.style.flexShrink = 0;
             paper.Add(window); c.Add(paper);
 
             if (t.Revealed)
@@ -549,9 +553,10 @@ namespace Bootman.Game.Ui
                 _scratchBar = Bar(c, Gold); _scratchBar(Mathf.Min(1f, t.Cells.Count / (float)ScratchTickets.RevealCells));
                 Btn(c, "REVEAL IT FOR ME", ButtonStyle.Secondary, true, () => ScratchFinished(_ctx.Commands.ScratchRevealAll()));
             }
-            var totals = Card("Your tickets");
-            Stat(totals, "Found", g.Found.ToString());
-            Stat(totals, "Won so far", MenuText.Credits(ScratchTickets.Winnings(g)));
+            Stat(c, "Tickets found " + g.Found, "Won so far " + MenuText.Credits(ScratchTickets.Winnings(g)));
+            // Short screens (landscape): only the ticket itself gives up height; text rows, bar and buttons never shrink
+            c.style.flexGrow = 1; c.style.flexShrink = 1;
+            foreach (var child in c.Children()) if (child != paper) child.style.flexShrink = 0;
         }
 
         // Scratches every foil cell within a thumb's width of the stroke from a to b (local points on the foil).
