@@ -25,6 +25,12 @@ namespace Bootman.Tests
             Assert.IsTrue(cond(), "timed out");
         }
 
+        static void SendPointer<T>(VisualElement target, EventType type, Vector2 panelPos) where T : PointerEventBase<T>, new()
+        {
+            var ev = new Event { type = type, mousePosition = panelPos, button = 0, clickCount = 1 };
+            using (var e = PointerEventBase<T>.GetPooled(ev)) target.SendEvent(e);
+        }
+
         static int CarViews(PatrolDirector d) => d.GetComponentsInChildren<VehicleView>().Count(v => v.SlotId != "van");
         static int ParkedIn(GameState s, string area) => s.JobsIn(area).Count(j => j.Status != JobStatus.Vacant);
 
@@ -181,6 +187,33 @@ namespace Bootman.Tests
             Assert.IsNull(PatrolEngine.Validate(s));
             yield return new WaitForSecondsRealtime(1.5f); // let the camera settle back from the close-up
             yield return FrontLotSmokeTests.Shot("19-ticket-picked");
+
+            // The pickup opens the scratch card; drag across the foil in zigzag rows until the rules reveal it.
+            Assert.IsTrue(d.Menus.IsOpen, "picking up opens the scratch card");
+            var foil = d.Hud.Root.Q("scratch-foil");
+            Assert.IsNotNull(foil, "scratch foil on screen");
+            Assert.IsTrue(s.Scratch.Active.Present && !s.Scratch.Active.Revealed, "an unrevealed ticket waits");
+            var box = foil.worldBound;
+            Assert.Greater(box.width, 50f, "foil laid out");
+            SendPointer<PointerDownEvent>(foil, EventType.MouseDown, new Vector2(box.xMin + 2, box.yMin + 2));
+            for (int row = 0; row < 8 && !s.Scratch.Active.Revealed; row++)
+            {
+                float y = box.yMin + box.height * (row + .5f) / 8f;
+                for (int k = 0; k <= 10; k++)
+                {
+                    float x = (row % 2 == 0) ? Mathf.Lerp(box.xMin, box.xMax, k / 10f) : Mathf.Lerp(box.xMax, box.xMin, k / 10f);
+                    SendPointer<PointerMoveEvent>(foil, EventType.MouseDrag, new Vector2(x, y));
+                }
+                if (row == 3) { yield return null; yield return FrontLotSmokeTests.Shot("20-scratch-half"); }
+            }
+            SendPointer<PointerUpEvent>(foil, EventType.MouseUp, new Vector2(box.xMax - 2, box.yMax - 2));
+            yield return null;
+            Assert.IsTrue(s.Scratch.Active.Revealed, "dragging over the foil reveals the ticket");
+            Assert.AreEqual(PatrolEngine.ExpectedCredits(s), s.Credits, "wallet on the ledger after the reveal");
+            Assert.IsNull(PatrolEngine.Validate(s));
+            yield return new WaitForSecondsRealtime(.5f);
+            yield return FrontLotSmokeTests.Shot("21-scratch-revealed");
+            d.Menus.Close();
             LogAssert.NoUnexpectedReceived();
         }
     }
