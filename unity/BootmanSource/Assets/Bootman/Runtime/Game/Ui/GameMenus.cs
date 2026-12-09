@@ -192,8 +192,6 @@ namespace Bootman.Game.Ui
             var s = S; _seenRevision = s.Revision; _live.Clear(); _scrollBody.Clear(); _plain.Clear();
             bool scratch = Current == MenuScreen.Scratch;
             _body = scratch ? _plain : _scrollBody; _scratchSig = ScratchSignature(s); _scratchPending.Clear();
-            // The scratch card cannot scroll (drags scratch), so it gets the tallest card the screen allows
-            _card.style.height = Length.Percent(scratch ? 92 : 74); _card.style.marginBottom = scratch ? 0 : 28;
             _wrap.style.display = scratch ? DisplayStyle.None : DisplayStyle.Flex; _plain.style.display = scratch ? DisplayStyle.Flex : DisplayStyle.None;
             _wallet.text = MenuText.Credits(s.Credits);
             switch (Current)
