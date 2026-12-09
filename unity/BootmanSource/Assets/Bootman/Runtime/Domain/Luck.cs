@@ -192,14 +192,22 @@ namespace Bootman.Domain
     }
 
     /// <summary>
-    /// Scratch tickets dropped on the ground, ported from reference-web/dist/ticket-drops.js (release 83): every 5th to
-    /// 10th booted car (two clamps still count as one car) leaves a free ticket 2.5 m in front of that car, to be
-    /// picked up with ScratchTickets.Pickup. The web game drew the gap with the browser's random source; here it is a
-    /// fixed hash of the car and the count so that an install never needs a random source and replays the same way.
+    /// Scratch tickets dropped on the ground, from reference-web/dist/ticket-drops.js (release 83) with Chris's rarity
+    /// change of 2026-12-09. A booted car (two clamps still count as one car) sometimes leaves a free ticket 2.5 m in
+    /// front of it, to be picked up with ScratchTickets.Pickup. The first ticket falls at the 5th booted car; the next
+    /// three come 10 to 15 booted cars apart; after that, 15 to 20 apart. (The web game used 5 to 10 throughout.)
+    /// The web game drew the gap with the browser's random source; here it is a fixed hash of the car and the count
+    /// so that an install never needs a random source and replays the same way.
     /// </summary>
     public static class TicketDrops
     {
-        public const int Min = 5, Max = 10;
+        public const int Min = 5;                 // booted cars before the first ticket
+        public const int EarlyTickets = 3;        // tickets 2-4 use the early gap
+        public const int EarlyMin = 10, EarlyMax = 15, LateMin = 15, LateMax = 20;
+
+        /// <summary>Smallest and largest number of booted cars between ticket number `earned` and the next one.</summary>
+        public static (int min, int max) GapAfter(int earned) => earned <= EarlyTickets ? (EarlyMin, EarlyMax) : (LateMin, LateMax);
+        static long LatestAt(int earned) => Min + (long)EarlyMax * Math.Min(earned - 1, EarlyTickets) + (long)LateMax * Math.Max(0, earned - 1 - EarlyTickets);
         const float Ahead = 2.5f;
 
         static double Hash(string text) { uint h = 2166136261; unchecked { foreach (char c in text) { h ^= c; h *= 16777619; } h ^= h >> 15; h *= 2246822519; h ^= h >> 13; } return h / 4294967296.0; }
@@ -210,7 +218,8 @@ namespace Bootman.Domain
             var slot = Lots.Get(job.SlotId); double heading = slot.HeadingDeg * Math.PI / 180;
             var drop = new TicketDrop { Id = ++d.Earned, Area = slot.Area, SlotId = slot.Id, X = slot.X + (float)Math.Sin(heading) * Ahead, Z = slot.Z + (float)Math.Cos(heading) * Ahead };
             d.Ground.Add(drop); d.LastAt = d.Booted;
-            d.NextAt = d.Booted + Min + (int)Math.Floor(Hash("ticket:" + job.Vehicle.Serial + ":" + d.Booted) * (Max - Min + 1));
+            var gap = GapAfter(d.Earned);
+            d.NextAt = d.Booted + gap.min + (int)Math.Floor(Hash("ticket:" + job.Vehicle.Serial + ":" + d.Booted) * (gap.max - gap.min + 1));
             return drop;
         }
 
@@ -222,7 +231,8 @@ namespace Bootman.Domain
             var d = s.TicketDrops;
             if (d == null || d.Ground == null || d.Booted < 0 || d.Earned < 0 || d.Picked < 0 || d.LastAt < 0 || d.Booted > s.Community.TotalBooted || d.Picked != s.Scratch.Found || d.Picked > d.Earned || d.Ground.Count != d.Earned - d.Picked || d.LastAt > d.Booted || d.Booted >= d.NextAt) return "ticket drops";
             if (d.Earned == 0) { if (d.LastAt != 0 || d.NextAt != Min) return "ticket drops"; }
-            else if (d.LastAt < (long)d.Earned * Min || d.LastAt > (long)d.Earned * Max || d.NextAt - d.LastAt < Min || d.NextAt - d.LastAt > Max) return "ticket drops";
+            // Lower bounds stay at the old 5-car pace so saves made before the rarity change still load.
+            else if (d.LastAt < (long)d.Earned * Min || d.LastAt > LatestAt(d.Earned) || d.NextAt - d.LastAt < Min || d.NextAt - d.LastAt > GapAfter(d.Earned).max) return "ticket drops";
             var ids = new HashSet<int>();
             foreach (var g in d.Ground)
             {

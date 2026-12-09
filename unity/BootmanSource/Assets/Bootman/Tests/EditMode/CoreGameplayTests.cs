@@ -1126,17 +1126,22 @@ namespace Bootman.Tests
         }
 
         [Test]
-        public void EveryFifthToTenthBootedCarDropsAFreeTicketToPickUp()
+        public void FoundTicketsGetRarerAfterTheFirstAndAgainAfterTheFourth()
         {
             var r = new SystemRandom(17); var s = Started(); var c = Commands(s, r); var gaps = new List<int>(); int last = 0;
-            for (int i = 0; i < 40; i++)
+            for (int i = 0; i < 130; i++)
             {
                 var id = BootOne(s, r); WaitForCall(s, id, r); Settle(s, id, r);
                 if (s.TicketDrops.Earned > gaps.Count) { gaps.Add(s.TicketDrops.Booted - last); last = s.TicketDrops.Booted; Assert.AreEqual(id, s.TicketDrops.Ground.Last().SlotId); }
                 Assert.IsNull(PatrolEngine.Validate(s));
             }
-            Assert.AreEqual(5, gaps[0], "the first ticket falls at the fifth booted car"); Assert.GreaterOrEqual(gaps.Count, 4);
-            foreach (var gap in gaps) Assert.That(gap, Is.InRange(5, 10));
+            Assert.AreEqual(5, gaps[0], "the first ticket falls at the fifth booted car"); Assert.GreaterOrEqual(gaps.Count, 8);
+            for (int i = 1; i <= 3; i++) Assert.That(gaps[i], Is.InRange(10, 15), "tickets 2 to 4 come 10 to 15 cars apart");
+            for (int i = 4; i < gaps.Count; i++) Assert.That(gaps[i], Is.InRange(15, 20), "later tickets come 15 to 20 cars apart");
+            Assert.AreEqual((10, 15), TicketDrops.GapAfter(1)); Assert.AreEqual((10, 15), TicketDrops.GapAfter(3)); Assert.AreEqual((15, 20), TicketDrops.GapAfter(4));
+            var old = Started(); old.TicketDrops = new TicketDropState { Booted = 12, Earned = 2, LastAt = 11, NextAt = 18 }; old.TicketDrops.Ground.Add(new TicketDrop { Id = 1, SlotId = "front-01", X = Lots.Get("front-01").X, Z = Lots.Get("front-01").Z });
+            old.TicketDrops.Ground.Add(new TicketDrop { Id = 2, SlotId = "front-02", X = Lots.Get("front-02").X, Z = Lots.Get("front-02").Z }); old.Community.TotalBooted = 12;
+            Assert.AreNotEqual("ticket drops", PatrolEngine.Validate(old), "a save from the old 5 to 10 pace still passes the drop check");
             int credits = s.Credits, onGround = c.TicketsOnGround.Count; Assert.AreEqual(gaps.Count, onGround);
             Assert.AreEqual("missing", c.TicketPickup(999).Reason);
             var first = c.TicketPickup(c.TicketsOnGround[0].Id); Assert.IsTrue(first.Ok); Assert.AreEqual(1, first.Number); Assert.AreEqual(credits, s.Credits, "found tickets are free");
