@@ -84,7 +84,7 @@ namespace Bootman.QaTests
                 }
                 Ok(s, "boot " + n);
             }
-            Assert.IsNotNull(drop, "a ticket dropped within 10 boots"); Assert.That(s.TicketDrops.LastAt, Is.InRange(TicketDrops.Min, TicketDrops.Max));
+            Assert.IsNotNull(drop, "a ticket dropped within 10 boots"); Assert.That(s.TicketDrops.LastAt, Is.EqualTo(TicketDrops.Min), "the first ticket falls at the 5th booted car");
             return s;
         }
 
