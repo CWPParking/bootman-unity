@@ -72,13 +72,15 @@ namespace Bootman.QaTests
         }
 
         [Test]
-        public void TwoQueuedTicketsForTheSamePieceGrantItOnceAndTheSecondPaysNothing()
+        public void TwoQueuedTicketsForTheSamePieceGrantItOnceAndTheSecondPaysFiveCredits()
         {
             var s = WithDrops(2);
             Assert.IsTrue(Pick(s, .26).Ok); Assert.IsTrue(Pick(s, .27).Ok); Assert.AreEqual(1, s.Scratch.Queued.Count); Assert.AreEqual("hat", s.Scratch.Queued[0].HolidayPrize); Ok(s, "two queued");
             Assert.AreEqual(new[] { "hat" }, ScratchTickets.Reveal(s).NewParts.ToArray());
-            Assert.IsTrue(ScratchTickets.OpenNext(s).Ok); int c = s.Credits; var r = ScratchTickets.Reveal(s);
-            Assert.AreEqual("hat", r.HolidayPrize); Assert.IsEmpty(r.NewParts); Assert.AreEqual(c, s.Credits, "web game: no credits for the repeat");
+            Assert.IsTrue(ScratchTickets.OpenNext(s).Ok); Ok(s, "second opened"); int c = s.Credits; var r = ScratchTickets.Reveal(s);
+            Assert.IsNull(r.HolidayPrize); Assert.IsTrue(r.NewParts == null || r.NewParts.Count == 0); Assert.AreEqual(50, r.Credits); Assert.AreEqual(c + 50, s.Credits, "same as owning it at pickup");
+            Assert.AreEqual(Holiday.OwnedPrizeIndex, s.Scratch.Active.PrizeIndex); Assert.AreEqual("", s.Scratch.Active.HolidayPrize);
+            Assert.IsFalse(ScratchTickets.Reveal(s).NewlyRevealed); Assert.AreEqual(c + 50, s.Credits, "paid once");
             CollectionAssert.AreEqual(new[] { "hat" }, Owned(s)); Ok(s, "second revealed");
         }
 
