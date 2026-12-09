@@ -226,11 +226,13 @@ namespace Bootman.Tests
             Assert.IsNotNull(scroll, "shop scrolls");
             VisualElement card = santa; while (card.parent != null && card.parent != scroll.contentContainer) card = card.parent;
             yield return null; // let the scroll content lay out
-            // Put the whole card in view (its bottom edge just above the panel's fade), not only its title
-            float bottom = card.layout.yMax - scroll.contentViewport.layout.height + 40f;
-            scroll.scrollOffset = new Vector2(0, Mathf.Max(scroll.scrollOffset.y, bottom));
+            // The card is taller than a landscape viewport: one shot with its top at the top, one with its bottom in view
+            scroll.scrollOffset = new Vector2(0, Mathf.Max(0, card.layout.y - 24f));
             yield return new WaitForSecondsRealtime(.35f);
             yield return FrontLotSmokeTests.Shot("22-wardrobe-santa");
+            scroll.scrollOffset = new Vector2(0, Mathf.Max(0, card.layout.yMax - scroll.contentViewport.layout.height + 40f));
+            yield return new WaitForSecondsRealtime(.35f);
+            yield return FrontLotSmokeTests.Shot("22b-wardrobe-santa-bottom");
             d.Menus.Close();
             LogAssert.NoUnexpectedReceived();
         }
