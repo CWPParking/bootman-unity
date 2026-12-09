@@ -58,8 +58,8 @@ namespace Bootman.Domain
 
     // ====================================================================== Scratch tickets
 
-    [Serializable] public class ScratchQueued { public int Number, PrizeIndex; }
-    [Serializable] public class ScratchTicket { public bool Present; public int Number, PrizeIndex; public List<int> Cells = new List<int>(); public bool Revealed; }
+    [Serializable] public class ScratchQueued { public int Number, PrizeIndex; public string HolidayPrize = ""; }
+    [Serializable] public class ScratchTicket { public bool Present; public int Number, PrizeIndex; public List<int> Cells = new List<int>(); public bool Revealed; public string HolidayPrize = ""; /* clothing instead of credits: a Holiday prize id, or "" */ }
 
     [Serializable]
     public class ScratchState
@@ -72,13 +72,18 @@ namespace Bootman.Domain
     }
 
     public struct ScratchAvailability { public long Clock, RemainingMs; public bool Pending, Affordable, Ready; }
-    public struct ScratchResult { public bool Ok, Changed, NewlyRevealed; public string Reason; public int Number, Credits; public long RemainingMs; public float Progress; }
+    public struct ScratchResult
+    {
+        public bool Ok, Changed, NewlyRevealed; public string Reason; public int Number, Credits; public long RemainingMs; public float Progress;
+        public string HolidayPrize;      // on reveal: the clothing prize id this ticket carried, else null
+        public List<string> NewParts;    // on reveal: the pieces actually added to the wardrobe (may be empty if a queued ticket repeated one)
+    }
 
     /// <summary>
     /// Scratch tickets, ported from reference-web/dist/scratch-ticket.js (release 83). A ticket costs 2 credits, one a
     /// minute, and its prize is fixed when bought: 50% nothing, 20% 1, 15% 2, 10% 5, 4% 10, 1% 25 credits. The foil is
     /// a 32 x 12 grid; scratching 40% of it reveals and pays the prize. Tickets found on the ground (TicketDrops) are
-    /// free and queue up behind the one being scratched. Not ported: the web game's holiday clothing prizes on found tickets.
+    /// free and queue up behind the one being scratched; a quarter of them carry holiday clothing instead of "no prize" (Holiday.cs).
     /// Buying is OFF: docs/GAME_REQUIREMENTS.md ("Promotion and found tickets") says found tickets only, and Chris
     /// confirmed that on 2026-12-09. The web purchase rule stays behind PurchasesEnabled only so its tests keep
     /// describing the source game; nothing in the game may turn it on or offer a buy button.
@@ -131,9 +136,14 @@ namespace Bootman.Domain
             if (list == null || list.Count > Cells || list.Any(c => c < 0 || c >= Cells)) return new ScratchResult { Reason = "cells" };
             var merged = t.Cells.Concat(list).Distinct().OrderBy(c => c).ToList(); bool changed = merged.Count != t.Cells.Count; t.Cells = merged;
             bool revealed = t.Cells.Count >= RevealCells; int credits = revealed ? Prizes[t.PrizeIndex].credits : 0;
-            if (revealed) { t.Revealed = true; g.Counts[t.PrizeIndex]++; s.Credits += credits; }
+            string clothing = null; List<string> parts = null;
+            if (revealed)
+            {
+                t.Revealed = true; g.Counts[t.PrizeIndex]++; s.Credits += credits;
+                if (!string.IsNullOrEmpty(t.HolidayPrize)) { clothing = t.HolidayPrize; parts = Holiday.Award(s, clothing).Added; }
+            }
             if (changed) s.Revision++;
-            return new ScratchResult { Ok = true, Changed = changed, NewlyRevealed = revealed, Credits = credits, Number = t.Number, Progress = Math.Min(1, t.Cells.Count / (float)RevealCells) };
+            return new ScratchResult { Ok = true, Changed = changed, NewlyRevealed = revealed, Credits = credits, Number = t.Number, Progress = Math.Min(1, t.Cells.Count / (float)RevealCells), HolidayPrize = clothing, NewParts = parts };
         }
 
         public static ScratchResult Reveal(GameState s) => Scratch(s, Enumerable.Range(0, Cells));
@@ -147,8 +157,12 @@ namespace Bootman.Domain
             if (PatrolEngine.IsReplay(s, operationId)) return new ScratchResult { Reason = "duplicate" };
             double roll = rng.Next01(); if (double.IsNaN(roll) || roll < 0 || roll >= 1) return new ScratchResult { Reason = "random" };
             var g = s.Scratch; g.Found++; int number = g.Bought + g.Found, prize = PrizeFor(roll);
-            if (!g.Active.Present || g.Active.Revealed && g.Queued.Count == 0) g.Active = new ScratchTicket { Present = true, Number = number, PrizeIndex = prize };
-            else g.Queued.Add(new ScratchQueued { Number = number, PrizeIndex = prize });
+            // Clothing replaces half of the no-prize band. Once Bootman owns it, the same roll pays 5 credits instead.
+            string holiday = Holiday.TicketPrize(roll); bool missing = holiday != null && Holiday.Missing(s, holiday);
+            if (holiday != null && !missing) prize = Holiday.OwnedPrizeIndex;
+            string clothing = missing ? holiday : "";
+            if (!g.Active.Present || g.Active.Revealed && g.Queued.Count == 0) g.Active = new ScratchTicket { Present = true, Number = number, PrizeIndex = prize, HolidayPrize = clothing };
+            else g.Queued.Add(new ScratchQueued { Number = number, PrizeIndex = prize, HolidayPrize = clothing });
             drops.Ground.Remove(drop); drops.Picked++;
             PatrolEngine.Commit(s, operationId);
             return new ScratchResult { Ok = true, Number = number };
@@ -158,7 +172,7 @@ namespace Bootman.Domain
         {
             var g = s.Scratch; if (g.Active.Present && !g.Active.Revealed) return new ScratchResult { Reason = "pending" };
             if (g.Queued.Count == 0) return new ScratchResult { Reason = "empty" };
-            var t = g.Queued[0]; g.Queued.RemoveAt(0); g.Active = new ScratchTicket { Present = true, Number = t.Number, PrizeIndex = t.PrizeIndex }; s.Revision++;
+            var t = g.Queued[0]; g.Queued.RemoveAt(0); g.Active = new ScratchTicket { Present = true, Number = t.Number, PrizeIndex = t.PrizeIndex, HolidayPrize = t.HolidayPrize }; s.Revision++;
             return new ScratchResult { Ok = true, Number = t.Number };
         }
 
@@ -171,11 +185,13 @@ namespace Bootman.Domain
             else if (g.LastBoughtAt < 0 || g.LastBoughtAt > g.LastClock || g.LastBoughtAt < (g.Bought - 1) * CooldownMs) return "scratch clock";
             var t = g.Active;
             if (total == 0) return claimed != 0 || t.Present || g.Queued.Count > 0 ? "scratch" : null;
-            if (!t.Present || t.Number < 1 || t.Number > total || t.PrizeIndex < 0 || t.PrizeIndex >= Prizes.Length || t.Cells.Count > Cells) return "scratch ticket";
+            bool ClothingOk(string id, int prizeIndex) => string.IsNullOrEmpty(id) || Holiday.Prize(id) != null && prizeIndex == 0;
+            if (!t.Present || t.Number < 1 || t.Number > total || t.PrizeIndex < 0 || t.PrizeIndex >= Prizes.Length || t.Cells.Count > Cells || !ClothingOk(t.HolidayPrize, t.PrizeIndex)) return "scratch ticket";
+            if (t.Revealed && !string.IsNullOrEmpty(t.HolidayPrize) && Holiday.Missing(s, t.HolidayPrize)) return "scratch ticket"; // a revealed clothing ticket has been granted
             for (int i = 0; i < t.Cells.Count; i++) if (t.Cells[i] < 0 || t.Cells[i] >= Cells || i > 0 && t.Cells[i] <= t.Cells[i - 1]) return "scratch cells";
             if (t.Revealed ? claimed != t.Number || t.Cells.Count < RevealCells || g.Counts[t.PrizeIndex] == 0 : claimed != t.Number - 1 || t.Cells.Count >= RevealCells) return "scratch ticket";
             if (g.Queued.Count != total - t.Number) return "scratch queue";
-            for (int i = 0; i < g.Queued.Count; i++) { var q = g.Queued[i]; if (q == null || q.Number != t.Number + i + 1 || q.PrizeIndex < 0 || q.PrizeIndex >= Prizes.Length) return "scratch queue"; }
+            for (int i = 0; i < g.Queued.Count; i++) { var q = g.Queued[i]; if (q == null || q.Number != t.Number + i + 1 || q.PrizeIndex < 0 || q.PrizeIndex >= Prizes.Length || !ClothingOk(q.HolidayPrize, q.PrizeIndex)) return "scratch queue"; }
             return null;
         }
     }
