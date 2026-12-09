@@ -64,6 +64,19 @@ namespace Bootman.Tests
         }
 
         [Test]
+        public void FastPassUnlocksEveryLotAndVisitsKeepTheSaveValid()
+        {
+            var s = PatrolEngine.Fresh(); PatrolEngine.StartShift(s);
+            Assert.Greater(ShopRules.ApplyFastPass(s, "travel-test"), 0); // the fast-pass grant unlocks every lot
+            Assert.IsNull(PatrolEngine.Validate(s));
+            var rng = new SystemRandom(7);
+            Assert.IsTrue(PatrolEngine.VisitLot(s, "courtyard", rng).Changed);
+            Assert.IsTrue(PatrolEngine.VisitLot(s, "service", rng).Changed);
+            Assert.IsTrue(PatrolEngine.VisitLot(s, "front", rng).Changed);
+            Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
         public void HatchbackSitsOnTheLotClearOfEveryBay()
         {
             foreach (var area in OtherLots)

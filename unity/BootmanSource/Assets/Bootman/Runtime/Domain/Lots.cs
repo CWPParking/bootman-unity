@@ -22,7 +22,7 @@ namespace Bootman.Domain
     public static class Lots
     {
         public const float GridX = 6.8f, GridZ = 6.1f;
-        public static readonly bool UseArtPlan = false;
+        public static readonly bool UseArtPlan = true;
         /// <summary>The art plan's x, z, heading for a bay (1-based), whichever set is in use.</summary>
         public static float[] Plan(string area, int bay) => Layout[area][bay - 1];
         public static bool PlanFireLane(string slotId) => FireLaneBays.Contains(slotId);

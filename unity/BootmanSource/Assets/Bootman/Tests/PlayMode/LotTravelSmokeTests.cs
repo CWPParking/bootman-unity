@@ -44,9 +44,7 @@ namespace Bootman.Tests
 
             Assert.IsFalse(d.TestTravel("courtyard"), "courtyard is locked at the start");
             Assert.AreEqual(FrontLot.AreaId, s.Area);
-            // Unlock courtyard and rear as if ten customers had paid (NextCustomer moves with Paid so the save stays valid).
-            int add = Rules.CourtyardCollections - s.Paid; s.Paid += add; s.NextCustomer += add;
-            s.Shop.Owned.Add("service"); s.Revision++;
+            Assert.Greater(ShopRules.ApplyFastPass(s, "travel-test"), 0, "fast-pass grant unlocks every lot");
             Assert.IsNull(PatrolEngine.Validate(s), "unlock shortcut keeps the save valid");
             yield return null;
             Assert.IsNotNull(d.Hud.Root.Q("open-travel"), "TRAVEL button exists");

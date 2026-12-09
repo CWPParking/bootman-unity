@@ -254,6 +254,8 @@ namespace Bootman.Game
         LotGeometry _geo = LotGeometry.Front; Transform _lotRoot; string _shownArea = FrontLot.AreaId;
         public LotGeometry Geometry => _geo;
         public string ShownArea => _shownArea;
+        /// <summary>Jobs drawn on the current lot. The secret limo has no model yet and is skipped.</summary>
+        IEnumerable<Job> LotJobs() => _s.JobsIn(_s.Area).Where(j => j.SlotId != Secret.LimoId);
         bool ArrivalHere => string.IsNullOrEmpty(_s.Arrival.Area) || _s.Arrival.Area == _s.Area;
 
         /// <summary>Builds the 3D view of a lot (destroying the previous one) and moves the hatchback, Bootman and the
@@ -415,7 +417,7 @@ namespace Bootman.Game
         void SyncCars()
         {
             var live = new HashSet<int>();
-            foreach (var job in _s.JobsIn(_s.Area))
+            foreach (var job in LotJobs())
             {
                 if (job.Status == JobStatus.Vacant) continue;
                 live.Add(job.Vehicle.Serial);
@@ -483,7 +485,7 @@ namespace Bootman.Game
 
         void UpdateDrivers()
         {
-            foreach (var job in _s.JobsIn(_s.Area))
+            foreach (var job in LotJobs())
             {
                 bool wants = job.Status == JobStatus.Booted && job.Wait <= 0 && job.Customer.Present;
                 if (wants && !_drivers.ContainsKey(job.SlotId))
@@ -655,7 +657,7 @@ namespace Bootman.Game
         void UpdateChips()
         {
             var chips = new List<(Vector2, string, Color)>();
-            foreach (var job in _s.JobsIn(_s.Area))
+            foreach (var job in LotJobs())
             {
                 if (job.Status == JobStatus.Vacant || !_cars.TryGetValue(job.Vehicle.Serial, out var view) || !view) continue;
                 if (_animating.Contains(job.Vehicle.Serial) && _busyId != job.SlotId) continue;

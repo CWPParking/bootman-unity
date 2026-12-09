@@ -35,7 +35,10 @@ namespace Bootman.Domain
         {
             if (string.IsNullOrEmpty(area) || area == FrontLot.AreaId) return Registered.TryGetValue(FrontLot.AreaId, out var f) ? f : Front;
             if (Registered.TryGetValue(area, out var g)) return g;
-            g = GridLotGeometry.From(area); Registered[area] = g; return g;
+            // The art thread's approved plan when the rules use its coordinates; the provisional grid otherwise.
+            var plan = Lots.UseArtPlan ? Bootman.Game.LotArt.LotPlans.For(area) : null;
+            g = plan != null && Bootman.Game.LotArt.LotPlanRules.MatchesRules(plan) ? new Bootman.Game.LotArt.PlanLotGeometry(plan) : (LotGeometry)GridLotGeometry.From(area);
+            Registered[area] = g; return g;
         }
 
         /// <summary>Replaces the geometry for a lot (a lot view with an approved layout).</summary>
