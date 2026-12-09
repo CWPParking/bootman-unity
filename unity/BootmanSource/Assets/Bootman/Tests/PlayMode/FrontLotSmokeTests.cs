@@ -142,6 +142,14 @@ namespace Bootman.Tests
                 yield return null;
                 yield return Shot("10-uniform-" + colour);
             }
+            // Santa Patrol costume worn on the lot (Chris, 2026-12-09); "none" puts the navy uniform back
+            Holiday.Award(s, Holiday.Full);
+            Assert.IsTrue(d.Commands.HolidayWear(Holiday.Full), "wear the complete costume");
+            yield return null; yield return null;
+            yield return Shot("10-uniform-santa");
+            Assert.IsTrue(d.Commands.HolidayWear(Holiday.None), "back to the work uniform");
+            yield return null;
+            Assert.IsNull(PatrolEngine.Validate(s), "costume keeps the save valid");
             var before = s.Credits;
             yield return null;
             Assert.AreEqual(before, s.Credits, "opening menus changes nothing by itself");
