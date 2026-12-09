@@ -223,7 +223,12 @@ namespace Bootman.Tests
             var santa = d.Hud.Root.Query<Label>().Where(l => l.text == "Santa Patrol costume").First();
             Assert.IsNotNull(santa, "Santa Patrol costume card in the shop");
             var scroll = d.Hud.Root.Q<ScrollView>("menu-scroll");
-            scroll?.ScrollTo(santa.parent ?? santa);
+            Assert.IsNotNull(scroll, "shop scrolls");
+            VisualElement card = santa; while (card.parent != null && card.parent != scroll.contentContainer) card = card.parent;
+            yield return null; // let the scroll content lay out
+            // Put the whole card in view (its bottom edge just above the panel's fade), not only its title
+            float bottom = card.layout.yMax - scroll.contentViewport.layout.height + 40f;
+            scroll.scrollOffset = new Vector2(0, Mathf.Max(scroll.scrollOffset.y, bottom));
             yield return new WaitForSecondsRealtime(.35f);
             yield return FrontLotSmokeTests.Shot("22-wardrobe-santa");
             d.Menus.Close();
