@@ -135,7 +135,11 @@ namespace Bootman.Domain
             var list = cells?.ToList();
             if (list == null || list.Count > Cells || list.Any(c => c < 0 || c >= Cells)) return new ScratchResult { Reason = "cells" };
             var merged = t.Cells.Concat(list).Distinct().OrderBy(c => c).ToList(); bool changed = merged.Count != t.Cells.Count; t.Cells = merged;
-            bool revealed = t.Cells.Count >= RevealCells; int credits = revealed ? Prizes[t.PrizeIndex].credits : 0;
+            bool revealed = t.Cells.Count >= RevealCells;
+            // Two tickets for the same piece can be queued before either is scratched. The second then pays the same
+            // 5 credits an already-owned piece pays at pickup (Unity choice; the web game paid nothing here).
+            if (revealed && !string.IsNullOrEmpty(t.HolidayPrize) && !Holiday.Missing(s, t.HolidayPrize)) { t.HolidayPrize = ""; t.PrizeIndex = Holiday.OwnedPrizeIndex; }
+            int credits = revealed ? Prizes[t.PrizeIndex].credits : 0;
             string clothing = null; List<string> parts = null;
             if (revealed)
             {

@@ -1229,6 +1229,11 @@ namespace Bootman.Tests
             Assert.AreEqual("shoes", c.ScratchTicket.HolidayPrize); Assert.AreEqual("pants", s.Scratch.Queued.Single().HolidayPrize); Assert.IsNull(PatrolEngine.Validate(s));
             c.ScratchRevealAll(); Assert.IsTrue(c.ScratchOpenNext().Ok); Assert.AreEqual("pants", c.ScratchTicket.HolidayPrize); c.ScratchRevealAll();
             CollectionAssert.AreEqual(new[] { "shoes", "pants" }, c.Wardrobe.Unlocked); Assert.IsNull(PatrolEngine.Validate(s));
+            var twice = WithTicketsOnGround(2); var d = Commands(twice, new Scripted(.9, .26, .27)); int had = twice.Credits; // two hats queued before either is scratched
+            d.TicketPickup(d.TicketsOnGround[0].Id); d.TicketPickup(d.TicketsOnGround[0].Id); Assert.AreEqual("hat", twice.Scratch.Queued.Single().HolidayPrize);
+            Assert.AreEqual("hat", d.ScratchRevealAll().HolidayPrize); d.ScratchOpenNext(); var repeat = d.ScratchRevealAll();
+            Assert.IsNull(repeat.HolidayPrize); Assert.AreEqual(50, repeat.Credits, "a repeated piece pays 5 credits, as it would at pickup"); Assert.AreEqual(had + 50, twice.Credits);
+            Assert.AreEqual(1, twice.Shop.Holiday.Unlocked.Count); Assert.IsNull(PatrolEngine.Validate(twice));
             s.Scratch.Active.PrizeIndex = 5; Assert.IsNotNull(PatrolEngine.Validate(s), "a clothing ticket cannot also carry credits"); s.Scratch.Active.PrizeIndex = 0;
             s.Shop.Holiday = new HolidayWardrobe(); Assert.AreEqual("scratch ticket", PatrolEngine.Validate(s), "a revealed clothing ticket whose prize is missing from the wardrobe");
             var before = Started(); before.Shop.Holiday = null; Assert.IsNull(PatrolEngine.Validate(before), "a save from before the wardrobe existed"); Assert.IsEmpty(before.Shop.Holiday.Unlocked);
