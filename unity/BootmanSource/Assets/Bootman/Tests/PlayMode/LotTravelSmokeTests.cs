@@ -215,6 +215,18 @@ namespace Bootman.Tests
             yield return new WaitForSecondsRealtime(.5f);
             yield return FrontLotSmokeTests.Shot("21-scratch-revealed");
             d.Menus.Close();
+
+            // Wardrobe: a Santa hat shows on the Shop's Uniform section (screenshot only; Bootman keeps his navy uniform on the lot).
+            Holiday.Award(s, "hat");
+            d.Menus.Open(Bootman.Game.Ui.MenuScreen.Shop);
+            yield return new WaitForSecondsRealtime(.35f);
+            var santa = d.Hud.Root.Query<Label>().Where(l => l.text == "Santa Patrol costume").First();
+            Assert.IsNotNull(santa, "Santa Patrol costume card in the shop");
+            var scroll = d.Hud.Root.Q<ScrollView>("menu-scroll");
+            scroll?.ScrollTo(santa.parent ?? santa);
+            yield return new WaitForSecondsRealtime(.35f);
+            yield return FrontLotSmokeTests.Shot("22-wardrobe-santa");
+            d.Menus.Close();
             LogAssert.NoUnexpectedReceived();
         }
     }
