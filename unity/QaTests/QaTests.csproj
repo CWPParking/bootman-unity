@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Independent QA edge-case tests for the engine-free Unity domain code (run outside Unity with `dotnet test`).
+       Pong tests compile only on branches that contain Runtime/Domain/Pong.cs. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DomainDir>../BootmanSource/Assets/Bootman/Runtime/Domain</DomainDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(DomainDir)/**/*.cs" />
+    <Compile Include="../BootmanSource/Assets/Bootman/Runtime/Contracts/**/*.cs" />
+    <Compile Include="Patrol/**/*.cs" />
+    <Compile Include="Pong/**/*.cs" Condition="Exists('$(DomainDir)/Pong.cs') And !$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/$(DomainDir)/Pong.cs').Contains('physics-v2'))" />
+    <Compile Include="PongV2/**/*.cs" Condition="Exists('$(DomainDir)/Pong.cs') And $([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/$(DomainDir)/Pong.cs').Contains('physics-v2'))" />
+    <Compile Include="Core/**/*.cs" Condition="Exists('$(DomainDir)/Shop.cs')" />
+    <Compile Include="Events/**/*.cs" Condition="Exists('$(DomainDir)/Rival.cs')" />
+    <Compile Include="Maint/**/*.cs" Condition="Exists('$(DomainDir)/Maintenance.cs')" />
+    <Compile Include="Luck/**/*.cs" Condition="Exists('$(DomainDir)/Luck.cs')" />
+    <Compile Include="Lots/**/*.cs" Condition="Exists('$(DomainDir)/Lots.cs')" />
+    <Compile Include="Town/**/*.cs" Condition="Exists('$(DomainDir)/TownEvents.cs')" />
+    <Compile Include="Alex/**/*.cs" Condition="Exists('$(DomainDir)/AlexPatrol.cs') And Exists('$(DomainDir)/Secret.cs')" />
+    <Compile Include="Derby/**/*.cs" Condition="Exists('$(DomainDir)/Derby.cs') And $([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/$(DomainDir)/Derby.cs').Contains('derby-v2'))" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
+  </ItemGroup>
+</Project>
