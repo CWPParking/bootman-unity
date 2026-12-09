@@ -20,8 +20,8 @@ namespace Bootman.Domain
     /// Holiday costume prizes, ported from reference-web/dist/holiday-costume.js (release 83). A quarter of FOUND
     /// scratch tickets carry clothing instead of "no prize": hat, boots, coat and pants at 6% each and the complete
     /// costume at 1% (rolls 0.25 to 0.50; credit prizes keep their own odds). The prize is fixed at pickup and granted
-    /// when the ticket is revealed. If Bootman already owns what the roll would give, the ticket pays 5 credits
-    /// instead. Pieces are kept forever and can be marked as worn one by one. Per docs/GAME_REQUIREMENTS.md the
+    /// when the ticket is revealed. If Bootman already owns what the roll would give (at pickup, or by the time a
+    /// queued ticket is revealed), the ticket pays 5 credits instead. Pieces are kept forever and can be marked as worn one by one. Per docs/GAME_REQUIREMENTS.md the
     /// approved navy uniform is not replaced in the world: Equipped is stored for wardrobe previews and collectibles,
     /// and presentation decides where (if anywhere) it shows.
     /// </summary>
