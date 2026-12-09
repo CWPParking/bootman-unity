@@ -257,6 +257,7 @@ namespace Bootman.Game
         }
 
         /// <summary>World-anchored labels, positioned each frame (screen coordinates, origin bottom-left).</summary>
+        const float ChipTopLimit = 86; // below the top stat bar (toasts start at 92)
         public void SetChips(List<(Vector2 screen, string text, Color color)> chips)
         {
             var size = _root.layout.size; if (size.x <= 0 || float.IsNaN(size.x)) return;
@@ -271,7 +272,7 @@ namespace Bootman.Game
                 if (i >= chips.Count) { l.style.display = DisplayStyle.None; continue; }
                 var c = chips[i]; l.style.display = DisplayStyle.Flex; l.text = c.text; l.style.backgroundColor = c.color;
                 float x = c.screen.x * size.x / Screen.width, y = (Screen.height - c.screen.y) * size.y / Screen.height;
-                l.style.left = x - 50; l.style.top = y - 12; l.style.width = 100;
+                l.style.left = x - 50; l.style.top = Mathf.Max(ChipTopLimit, y - 12); l.style.width = 100; // never over the stat bar
             }
         }
 

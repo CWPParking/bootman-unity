@@ -325,7 +325,7 @@ namespace Bootman.Game
             _hud.ClearToasts();
             foreach (var id in r.Arrivals ?? new List<string>()) { var j = _s.Job(id); if (j != null) _refillDriveIn.Add(j.Vehicle.Serial); }
             _refillStagger = 0;
-            _hud.Toast($"Arrived at the {Areas.Get(area)?.Detail ?? area}.", Hud.Cream, 3f);
+            _hud.Toast($"Arrived at the {Areas.Get(area)?.Detail ?? area}.", Hud.Cream, 1.8f); // short, so the roof signs read
             return true;
         }
 
