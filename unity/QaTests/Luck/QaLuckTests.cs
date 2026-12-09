@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Bootman.Domain;
 using NUnit.Framework;
@@ -65,27 +66,49 @@ namespace Bootman.QaTests
             for (int i = 0; i < seen.Length; i++) Assert.AreEqual(ScratchTickets.Prizes[i].chance * 100, seen[i], "prize " + i);
         }
 
+        /// <summary>Bootman boots one violation in his lot and settles every booted car there.</summary>
+        static void BootOneAndSettle(GameState s, IRandom r, int n)
+        {
+            var j = s.JobsIn().FirstOrDefault(x => x.Status == JobStatus.Parked && PatrolEngine.Profile(x).Eligible);
+            if (j == null) { j = s.JobsIn().First(x => x.Status == JobStatus.Vacant && !(s.Arrival.Active && s.Arrival.SlotId == x.SlotId)); j.Status = JobStatus.Parked; j.Vehicle.CaseId = "unpaid"; j.Inspected = false; }
+            PatrolEngine.Inspect(s, j.SlotId); Assert.IsTrue(PatrolEngine.Install(s, j.SlotId), "boot " + n);
+            foreach (var b in s.JobsIn().Where(x => x.Status == JobStatus.Booted).ToList())
+            {
+                for (int k = 0; k < 40 && b.Wait > 0; k++) { if (s.Remaining <= 30) s.Remaining = Rules.ShiftSeconds; PatrolEngine.Tick(s, 1, r); }
+                var c = b.Customer; if (c.NeedsGreeting) PatrolEngine.Greet(s, b.SlotId);
+                if (c.CrashCase) { PatrolEngine.RecordCrash(s, b.SlotId); PatrolEngine.AcknowledgeCrash(s, b.SlotId); }
+                Appeals.Prepare(s, b.SlotId, r); if (Appeals.Pending(b.Customer)) Appeals.Answer(s, b.SlotId, false);
+                PatrolEngine.Collect(s, b.SlotId, r);
+            }
+            Ok(s, "boot " + n);
+        }
+
         static GameState WithDrop(out TicketDrop drop)
         {
             var s = Started(); ShopRules.ApplyFastPass(s, "grant-luck"); var r = new SystemRandom(3); drop = null;
-            for (int n = 0; n < 20 && drop == null; n++)
-            {
-                var j = s.JobsIn().FirstOrDefault(x => x.Status == JobStatus.Parked && PatrolEngine.Profile(x).Eligible);
-                if (j == null) { j = s.JobsIn().First(x => x.Status == JobStatus.Vacant && !(s.Arrival.Active && s.Arrival.SlotId == x.SlotId)); j.Status = JobStatus.Parked; j.Vehicle.CaseId = "unpaid"; j.Inspected = false; }
-                PatrolEngine.Inspect(s, j.SlotId); Assert.IsTrue(PatrolEngine.Install(s, j.SlotId));
-                drop = TicketDrops.In(s).FirstOrDefault();
-                foreach (var b in s.JobsIn().Where(x => x.Status == JobStatus.Booted).ToList())
-                {
-                    for (int k = 0; k < 40 && b.Wait > 0; k++) PatrolEngine.Tick(s, 1, r);
-                    var c = b.Customer; if (c.NeedsGreeting) PatrolEngine.Greet(s, b.SlotId);
-                    if (c.CrashCase) { PatrolEngine.RecordCrash(s, b.SlotId); PatrolEngine.AcknowledgeCrash(s, b.SlotId); }
-                    Appeals.Prepare(s, b.SlotId, r); if (Appeals.Pending(b.Customer)) Appeals.Answer(s, b.SlotId, false);
-                    PatrolEngine.Collect(s, b.SlotId, r);
-                }
-                Ok(s, "boot " + n);
-            }
-            Assert.IsNotNull(drop, "a ticket dropped within 10 boots"); Assert.That(s.TicketDrops.LastAt, Is.EqualTo(TicketDrops.Min), "the first ticket falls at the 5th booted car");
+            for (int n = 1; n <= TicketDrops.Min && drop == null; n++) { BootOneAndSettle(s, r, n); drop = TicketDrops.In(s).FirstOrDefault(); }
+            Assert.IsNotNull(drop, "the first ticket drops at the 5th booted car"); Assert.AreEqual(TicketDrops.Min, s.TicketDrops.LastAt);
             return s;
+        }
+
+        [Test]
+        public void TicketsDropAtTheFifthBootThenTenToFifteenApartThenFifteenToTwenty()
+        {
+            var s = Started(); ShopRules.ApplyFastPass(s, "grant-luck"); var r = new SystemRandom(5); var at = new List<int>();
+            for (int n = 1; n <= 120; n++)
+            {
+                int earned = s.TicketDrops.Earned; BootOneAndSettle(s, r, n);
+                if (s.TicketDrops.Earned != earned) { Assert.AreEqual(earned + 1, s.TicketDrops.Earned, "one ticket per boot"); at.Add(s.TicketDrops.Booted); }
+            }
+            TestContext.Out.WriteLine("tickets at booted cars: " + string.Join(", ", at));
+            Assert.GreaterOrEqual(at.Count, 6); Assert.AreEqual(5, at[0], "first ticket at the 5th booted car");
+            for (int i = 1; i < at.Count; i++)
+            {
+                int gap = at[i] - at[i - 1];
+                if (i <= 3) Assert.That(gap, Is.InRange(10, 15), "ticket " + (i + 1)); else Assert.That(gap, Is.InRange(15, 20), "ticket " + (i + 1));
+            }
+            var d = s.TicketDrops; int next = d.NextAt;
+            d.NextAt = d.LastAt + 21; Assert.IsNotNull(PatrolEngine.Validate(s), "a gap longer than 20 is forged"); d.NextAt = next; Ok(s, "restored");
         }
 
         [Test]
