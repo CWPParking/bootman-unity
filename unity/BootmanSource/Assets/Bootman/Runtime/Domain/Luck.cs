@@ -79,9 +79,9 @@ namespace Bootman.Domain
     /// minute, and its prize is fixed when bought: 50% nothing, 20% 1, 15% 2, 10% 5, 4% 10, 1% 25 credits. The foil is
     /// a 32 x 12 grid; scratching 40% of it reveals and pays the prize. Tickets found on the ground (TicketDrops) are
     /// free and queue up behind the one being scratched. Not ported: the web game's holiday clothing prizes on found tickets.
-    /// Buying is OFF: docs/GAME_REQUIREMENTS.md ("Promotion and found tickets") says found tickets only, no ticket
-    /// purchases. The web purchase rule is kept behind PurchasesEnabled so old ledgers still validate and it can be
-    /// turned on if Chris decides otherwise.
+    /// Buying is OFF: docs/GAME_REQUIREMENTS.md ("Promotion and found tickets") says found tickets only, and Chris
+    /// confirmed that on 2026-12-09. The web purchase rule stays behind PurchasesEnabled only so its tests keep
+    /// describing the source game; nothing in the game may turn it on or offer a buy button.
     /// </summary>
     public static class ScratchTickets
     {

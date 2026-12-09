@@ -236,11 +236,9 @@ namespace Bootman.Domain
         public LuckyAvailability LuckyReady => LuckyBreak.Available(S, _nowMs());
         /// <summary>Spins the free wheel (one spin a minute). Sector is the index into LuckyBreak.Sectors to land on.</summary>
         public LuckyResult LuckySpin(string operationId = null) { var r = LuckyBreak.Spin(S, _nowMs(), _rng, Op("lucky", operationId)); Done(r.Ok || r.Reason == "cooldown"); return r; }
-        public ScratchAvailability ScratchReady => ScratchTickets.Available(S, _nowMs());
         public ScratchTicket ScratchTicket => S.Scratch.Active;
         public int ScratchWaiting => ScratchTickets.Waiting(S);
-        /// <summary>Buying tickets is switched off by the game requirements (found tickets only): this returns Reason "disabled". Do not show a buy button.</summary>
-        public ScratchResult ScratchBuy(string operationId = null) { var r = ScratchTickets.Buy(S, _nowMs(), _rng, Op("scratch-buy", operationId)); Done(r.Ok || r.Reason == "cooldown"); return r; }
+        // No buy hook: Chris decided on 2026-12-09 that scratch tickets are found on the ground only, never sold.
         /// <summary>Foil cells scratched this frame (index = row * 32 + column). Saves when the ticket is revealed, not per stroke.</summary>
         public ScratchResult ScratchCells(IEnumerable<int> cells) { var r = ScratchTickets.Scratch(S, cells); if (r.NewlyRevealed) Done(true); else if (r.Changed) Changed?.Invoke(); return r; }
         public ScratchResult ScratchRevealAll() { var r = ScratchTickets.Reveal(S); Done(r.Ok); return r; }

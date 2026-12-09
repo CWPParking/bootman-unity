@@ -1111,15 +1111,15 @@ namespace Bootman.Tests
             var s = Veteran(10); int credits = s.Credits; long now = 9_000_000; int saves = 0;
             Assert.AreEqual("disabled", ScratchTickets.Buy(s, now, new Scripted(.5)).Reason, "requirements: found tickets only"); Assert.AreEqual(credits, s.Credits); Assert.IsFalse(ScratchTickets.Available(s, now).Ready);
             ScratchTickets.PurchasesEnabled = true; try {
-            var c = new PatrolCommands(() => s, new Scripted(.5, .86), () => saves++, () => now, () => "2026-12-08"); // .86 lands in the 5-credit band (85-95)
-            Assert.IsTrue(c.ScratchBuy().Ok); Assert.AreEqual(credits - 20, s.Credits); Assert.AreEqual(3, c.ScratchTicket.PrizeIndex); Assert.AreEqual(1, c.ScratchWaiting);
-            Assert.AreEqual("pending", c.ScratchBuy().Reason); Assert.IsNull(PatrolEngine.Validate(s));
+            var luck = new Scripted(.5, .86); var c = new PatrolCommands(() => s, luck, () => saves++, () => now, () => "2026-12-08"); Func<ScratchResult> buy = () => ScratchTickets.Buy(s, now, luck); // .86 lands in the 5-credit band (85-95)
+            Assert.IsTrue(buy().Ok); Assert.AreEqual(credits - 20, s.Credits); Assert.AreEqual(3, c.ScratchTicket.PrizeIndex); Assert.AreEqual(1, c.ScratchWaiting);
+            Assert.AreEqual("pending", buy().Reason); Assert.IsNull(PatrolEngine.Validate(s));
             Assert.AreEqual("cells", c.ScratchCells(new[] { 384 }).Reason); saves = 0;
             var part = c.ScratchCells(Enumerable.Range(0, 100)); Assert.IsTrue(part.Changed); Assert.IsFalse(part.NewlyRevealed); Assert.AreEqual(0, saves, "strokes are not saved one by one"); Assert.IsNull(PatrolEngine.Validate(s));
             Assert.IsFalse(c.ScratchCells(Enumerable.Range(50, 50)).Changed);
             var done = c.ScratchCells(Enumerable.Range(100, ScratchTickets.RevealCells - 100)); Assert.IsTrue(done.NewlyRevealed); Assert.AreEqual(50, done.Credits); Assert.AreEqual(1, saves);
             Assert.AreEqual(credits - 20 + 50, s.Credits); Assert.AreEqual("revealed", c.ScratchCells(new[] { 1 }).Reason); Assert.IsNull(PatrolEngine.Validate(s));
-            Assert.AreEqual("cooldown", c.ScratchBuy().Reason); now += 60_000; Assert.IsTrue(c.ScratchBuy().Ok); Assert.AreEqual(2, c.ScratchTicket.Number);
+            Assert.AreEqual("cooldown", buy().Reason); now += 60_000; Assert.IsTrue(buy().Ok); Assert.AreEqual(2, c.ScratchTicket.Number);
             Assert.IsTrue(c.ScratchRevealAll().NewlyRevealed); Assert.IsNull(PatrolEngine.Validate(s));
             s.Scratch.Counts[5]++; s.Credits += 250; Assert.IsNotNull(PatrolEngine.Validate(s), "a prize without a ticket");
             } finally { ScratchTickets.PurchasesEnabled = false; }
@@ -1141,7 +1141,7 @@ namespace Bootman.Tests
             Assert.AreEqual("missing", c.TicketPickup(999).Reason);
             var first = c.TicketPickup(c.TicketsOnGround[0].Id); Assert.IsTrue(first.Ok); Assert.AreEqual(1, first.Number); Assert.AreEqual(credits, s.Credits, "found tickets are free");
             Assert.IsTrue(c.TicketPickup(c.TicketsOnGround[0].Id).Ok); Assert.AreEqual(2, c.ScratchWaiting); Assert.AreEqual(onGround - 2, c.TicketsOnGround.Count); Assert.IsNull(PatrolEngine.Validate(s));
-            Assert.AreEqual("pending", c.ScratchOpenNext().Reason); Assert.AreEqual("disabled", c.ScratchBuy().Reason);
+            Assert.AreEqual("pending", c.ScratchOpenNext().Reason); Assert.AreEqual("disabled", ScratchTickets.Buy(s, 0, r).Reason);
             Assert.IsTrue(c.ScratchRevealAll().Ok); Assert.IsTrue(c.ScratchOpenNext().Ok); Assert.AreEqual(2, c.ScratchTicket.Number); Assert.IsTrue(c.ScratchRevealAll().Ok);
             Assert.AreEqual("empty", c.ScratchOpenNext().Reason); Assert.AreEqual(PatrolEngine.ExpectedCredits(s), s.Credits); Assert.IsNull(PatrolEngine.Validate(s));
             s.Scratch.Found++; Assert.IsNotNull(PatrolEngine.Validate(s), "a found ticket that never lay on the ground");
