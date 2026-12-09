@@ -583,7 +583,8 @@ namespace Bootman.Game
             {
                 if (Commands.ScratchTicket.Revealed && !Commands.ScratchOpenNext().Ok) break;
                 var r = Commands.ScratchRevealAll(); if (!r.Ok) break;
-                if (r.Credits > 0) _hud.Toast($"Scratch ticket #{r.Number}: +{Rules.FormatCredits(r.Credits)} credits!", Hud.Green, 3f);
+                if (r.HolidayPrize != null) _hud.Toast(r.NewParts.Count > 0 ? $"Scratch ticket #{r.Number}: {Holiday.Prize(r.HolidayPrize).Name}!" : $"Scratch ticket #{r.Number}: a {Holiday.Prize(r.HolidayPrize).Name} you already own.", Hud.Gold, 3.2f);
+                else if (r.Credits > 0) _hud.Toast($"Scratch ticket #{r.Number}: +{Rules.FormatCredits(r.Credits)} credits!", Hud.Green, 3f);
                 else _hud.Toast($"Scratch ticket #{r.Number}: no prize this time.", Hud.Cream, 2.6f);
             }
         }

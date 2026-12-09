@@ -1176,5 +1176,63 @@ namespace Bootman.Tests
                 if (Lots.UseArtPlan) foreach (var b in bays) { Assert.AreEqual(Lots.Plan(area.Id, b.Bay)[0], b.X); Assert.AreEqual(Lots.Plan(area.Id, b.Bay)[1], b.Z); Assert.AreEqual(Lots.Plan(area.Id, b.Bay)[2], b.HeadingDeg); }
             }
         }
+
+        // ---------------------------------------------------------------- holiday clothing on found tickets
+
+        /// <summary>A started game with this many tickets lying in the front lot (hand-built, consistent with the drop rules).</summary>
+        static GameState WithTicketsOnGround(int count)
+        {
+            var s = Started(); var r = new SystemRandom(23);
+            for (int guard = 0; guard < 400 && s.TicketDrops.Earned < count; guard++) { var id = BootOne(s, r); WaitForCall(s, id, r); Settle(s, id, r); }
+            Assert.AreEqual(count, s.TicketDrops.Ground.Count); Assert.IsNull(PatrolEngine.Validate(s)); return s;
+        }
+
+        [Test]
+        public void HolidayPrizeBandsMatchTheWebGame()
+        {
+            Assert.IsNull(Holiday.TicketPrize(.2499)); Assert.AreEqual("hat", Holiday.TicketPrize(.25)); Assert.AreEqual("hat", Holiday.TicketPrize(.3099));
+            Assert.AreEqual("shoes", Holiday.TicketPrize(.31)); Assert.AreEqual("shirt", Holiday.TicketPrize(.37)); Assert.AreEqual("pants", Holiday.TicketPrize(.43));
+            Assert.AreEqual("full", Holiday.TicketPrize(.49)); Assert.AreEqual("full", Holiday.TicketPrize(.4999)); Assert.IsNull(Holiday.TicketPrize(.5));
+            var counts = new Dictionary<string, int>(); for (int i = 0; i < 10000; i++) { var p = Holiday.TicketPrize((i + .5) / 10000) ?? "-"; counts[p] = counts.TryGetValue(p, out var n) ? n + 1 : 1; }
+            Assert.AreEqual(600, counts["hat"]); Assert.AreEqual(600, counts["shoes"]); Assert.AreEqual(600, counts["shirt"]); Assert.AreEqual(600, counts["pants"]); Assert.AreEqual(100, counts["full"]); Assert.AreEqual(7500, counts["-"]);
+        }
+
+        [Test]
+        public void FoundTicketCanCarryClothingWhichIsGrantedOnceAtReveal()
+        {
+            var s = WithTicketsOnGround(3); int credits = s.Credits; var c = Commands(s, new Scripted(.9, .26, .26, .495)); // hat, hat again, full costume
+            Assert.IsTrue(c.TicketPickup(c.TicketsOnGround[0].Id).Ok); Assert.AreEqual("hat", c.ScratchTicket.HolidayPrize); Assert.AreEqual(0, c.ScratchTicket.PrizeIndex);
+            Assert.IsEmpty(c.Wardrobe.Unlocked, "nothing is granted before the reveal"); Assert.IsNull(PatrolEngine.Validate(s));
+            var part = c.ScratchCells(Enumerable.Range(0, 50)); Assert.IsNull(part.HolidayPrize);
+            var won = c.ScratchRevealAll(); Assert.IsTrue(won.NewlyRevealed); Assert.AreEqual("hat", won.HolidayPrize); CollectionAssert.AreEqual(new[] { "hat" }, won.NewParts); Assert.AreEqual(0, won.Credits);
+            CollectionAssert.AreEqual(new[] { "hat" }, c.Wardrobe.Unlocked); CollectionAssert.AreEqual(new[] { "hat" }, c.Wardrobe.Equipped); Assert.AreEqual(credits, s.Credits);
+            Assert.AreEqual("revealed", c.ScratchRevealAll().Reason); Assert.AreEqual(1, c.Wardrobe.Unlocked.Count, "a second reveal grants nothing"); Assert.IsNull(PatrolEngine.Validate(s));
+
+            Assert.IsTrue(c.TicketPickup(c.TicketsOnGround[0].Id).Ok); Assert.AreEqual("", c.ScratchTicket.HolidayPrize); Assert.AreEqual(Holiday.OwnedPrizeIndex, c.ScratchTicket.PrizeIndex);
+            var owned = c.ScratchRevealAll(); Assert.AreEqual(50, owned.Credits, "an owned piece pays 5 credits instead"); Assert.IsNull(owned.HolidayPrize); Assert.AreEqual(credits + 50, s.Credits);
+
+            Assert.IsTrue(c.TicketPickup(c.TicketsOnGround[0].Id).Ok); Assert.AreEqual("full", c.ScratchTicket.HolidayPrize);
+            var full = c.ScratchRevealAll(); CollectionAssert.AreEquivalent(new[] { "shoes", "shirt", "pants" }, full.NewParts); Assert.IsTrue(Holiday.Complete(s));
+            Assert.AreEqual(PatrolEngine.ExpectedCredits(s), s.Credits); Assert.IsNull(PatrolEngine.Validate(s));
+
+            Assert.IsTrue(c.HolidayWear("hat")); CollectionAssert.DoesNotContain(c.Wardrobe.Equipped, "hat"); Assert.IsTrue(c.HolidayWear("none")); Assert.IsEmpty(c.Wardrobe.Equipped);
+            Assert.IsTrue(c.HolidayWear("full")); Assert.AreEqual(4, c.Wardrobe.Equipped.Count); Assert.IsFalse(c.HolidayWear("cape")); Assert.AreEqual(4, c.Wardrobe.Unlocked.Count, "wearing never changes what is owned");
+            Assert.IsFalse(Holiday.GrantWelcomeCostume(s), "the welcome costume adds nothing once all four are owned"); Assert.IsNull(PatrolEngine.Validate(s));
+            s.Shop.Holiday.Equipped.Add("cape"); Assert.AreEqual("holiday", PatrolEngine.Validate(s));
+        }
+
+        [Test]
+        public void ClothingTicketsSurviveTheQueueAndOlderSavesStillLoad()
+        {
+            var s = WithTicketsOnGround(2); var c = Commands(s, new Scripted(.9, .32, .44)); // boots, then pants while the first is unscratched
+            c.TicketPickup(c.TicketsOnGround[0].Id); c.TicketPickup(c.TicketsOnGround[0].Id);
+            Assert.AreEqual("shoes", c.ScratchTicket.HolidayPrize); Assert.AreEqual("pants", s.Scratch.Queued.Single().HolidayPrize); Assert.IsNull(PatrolEngine.Validate(s));
+            c.ScratchRevealAll(); Assert.IsTrue(c.ScratchOpenNext().Ok); Assert.AreEqual("pants", c.ScratchTicket.HolidayPrize); c.ScratchRevealAll();
+            CollectionAssert.AreEqual(new[] { "shoes", "pants" }, c.Wardrobe.Unlocked); Assert.IsNull(PatrolEngine.Validate(s));
+            s.Scratch.Active.PrizeIndex = 5; Assert.IsNotNull(PatrolEngine.Validate(s), "a clothing ticket cannot also carry credits"); s.Scratch.Active.PrizeIndex = 0;
+            s.Shop.Holiday = new HolidayWardrobe(); Assert.AreEqual("scratch ticket", PatrolEngine.Validate(s), "a revealed clothing ticket whose prize is missing from the wardrobe");
+            var before = Started(); before.Shop.Holiday = null; Assert.IsNull(PatrolEngine.Validate(before), "a save from before the wardrobe existed"); Assert.IsEmpty(before.Shop.Holiday.Unlocked);
+            var promo = Started(); Assert.IsTrue(Holiday.GrantWelcomeCostume(promo)); Assert.IsTrue(Holiday.Complete(promo)); Assert.IsNull(PatrolEngine.Validate(promo));
+        }
     }
 }

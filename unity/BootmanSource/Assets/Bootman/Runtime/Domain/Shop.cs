@@ -48,6 +48,7 @@ namespace Bootman.Domain
         public bool Level2Announced;
         public string EnergyIntro = "unseen";              // unseen | pending | purchased | declined
         public EnergyState Energy = new EnergyState();
+        public HolidayWardrobe Holiday = new HolidayWardrobe();
         public bool OwnsScenery(string area, string id) { foreach (var x in Scenery) if (x.Area == area && x.Id == id) return true; return false; }
     }
 

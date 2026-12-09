@@ -246,6 +246,10 @@ namespace Bootman.Domain
         /// <summary>Tickets lying on the ground in the current lot, and picking one up.</summary>
         public List<TicketDrop> TicketsOnGround => TicketDrops.In(S);
         public ScratchResult TicketPickup(int dropId, string operationId = null) { var r = ScratchTickets.Pickup(S, dropId, _rng, Op("ticket-pickup", operationId)); Done(r.Ok); return r; }
+        /// <summary>Holiday costume pieces won from found tickets: what is owned and what is marked as worn.
+        /// HolidayWear toggles one owned piece ("hat", "shoes", "shirt", "pants"), or "full" / "none".</summary>
+        public HolidayWardrobe Wardrobe => S.Shop.Holiday;
+        public bool HolidayWear(string id) => Done(Holiday.Equip(S, id));
         /// <summary>The cat's reaction to being tapped: "friendly", "feisty" or "shy". Timings are in Cat.Stages.</summary>
         public string CatReaction() => Cat.Choose(_rng);
 
