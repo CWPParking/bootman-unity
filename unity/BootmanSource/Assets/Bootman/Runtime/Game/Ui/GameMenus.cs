@@ -556,7 +556,8 @@ namespace Bootman.Game.Ui
                 _scratchBar = Bar(side, Gold); _scratchBar(Mathf.Min(1f, t.Cells.Count / (float)ScratchTickets.RevealCells));
                 Btn(side, "REVEAL IT FOR ME", ButtonStyle.Secondary, true, () => ScratchFinished(_ctx.Commands.ScratchRevealAll()));
             }
-            Stat(side, "Tickets found " + g.Found, "Won so far " + MenuText.Credits(ScratchTickets.Winnings(g)));
+            Stat(side, "Tickets found", g.Found.ToString());
+            Stat(side, "Won so far", MenuText.Credits(ScratchTickets.Winnings(g)));
             foreach (var child in side.Children()) child.style.flexShrink = 0;
         }
 
