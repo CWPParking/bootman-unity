@@ -227,6 +227,8 @@ namespace Bootman.Game
                         _hud.Toast($"Removal call: {VehicleLooks.Describe(_s.Job(id).Vehicle)} driver is back.", Hud.Cream);
                         if (EquipmentRules.TryCalmCustomer(_s, id, _rng)) _hud.Toast("The customer-service handbook worked: the driver calmed down.", Hud.Green, 3f);
                     }
+                    if (AlexPatrol.Assigned(_s))
+                        foreach (var e in Commands.AlexPatrolStep(Time.deltaTime, AlexBlockedSlots())) AlexToast(e);
                     _upgradeTimer += Time.deltaTime;
                     if (_upgradeTimer >= 1f)
                     {
@@ -282,6 +284,32 @@ namespace Bootman.Game
             bool sheet = _hud.SheetVisible;
             if (sheet == _toolbarHiddenForSheet) return;
             _toolbarHiddenForSheet = sheet; if (!_hud.OverlayVisible) _menus.SetVisible(!sheet);
+        }
+
+        // ---------------------------------------------------------------- Alex's own patrol (rules in AlexPatrol)
+
+        /// <summary>Cars Alex must leave alone this frame: the one Bootman is working on or has selected, and moving cars.</summary>
+        List<string> AlexBlockedSlots()
+        {
+            var ids = new List<string>();
+            if (_busyId != null) ids.Add(_busyId);
+            if (_selected != null) ids.Add(_selected);
+            foreach (var job in LotJobs()) if (_animating.Contains(job.Vehicle.Serial)) ids.Add(job.SlotId);
+            return ids;
+        }
+
+        void AlexToast(AlexPatrolEvent e)
+        {
+            string where = e.Area == _s.Area ? "" : $" in the {Areas.Get(e.Area)?.Name ?? e.Area}";
+            string car = _s.Job(e.SlotId) is Job j ? VehicleLooks.Describe(j.Vehicle) : "a car";
+            string text = e.Type switch
+            {
+                "installed" => $"Alex booted the {car}{where}.",
+                "collected" => $"Alex collected from the {car} driver{where}.",
+                "handoff" => $"Alex needs you at the {car}{where}.",
+                _ => null,
+            };
+            if (text != null) _hud.Toast(text, e.Type == "handoff" ? Hud.Gold : Hud.Cream, 3f);
         }
 
         /// <summary>Why Bootman can't drive off right now, or null.</summary>
