@@ -372,7 +372,8 @@ namespace Bootman.Game
         // removes boots it swings in to the driver's side of that car so both clamps are readable (see PatrolCamera).
         void UpdateWorkCamera()
         {
-            bool working = _busy || _stow != null;
+            bool framing = !_busy && _stow == null && _testFrameId != null; bool working = _busy || _stow != null || framing;
+            _patrolCam.WorkCarOnly = framing;
             var slot = _busy && _busyId != null ? Lots.Get(_busyId) : _testFrameId != null ? Lots.Get(_testFrameId) : null;
             if (slot != null)
             {

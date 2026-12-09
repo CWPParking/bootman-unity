@@ -99,6 +99,8 @@ namespace Bootman.Game
             _workFocus = carCentre + _workOutward * (carWidth / 2 + .25f) + Vector3.up * .45f;
         }
         public void ClearWork() { _hasWork = false; }
+        /// <summary>Frame the work car on its own, wherever Bootman stands (used to show a car someone else booted).</summary>
+        public bool WorkCarOnly;
 
         Vector3 _selection; bool _hasSelection;
         /// <summary>The car the player is inspecting (or null). The patrol view frames it together with Bootman;
@@ -150,7 +152,7 @@ namespace Bootman.Game
             if (working)
             {
                 float d = _cam.aspect < 1 ? 8.5f : 7f;
-                if (_hasWork && (Ground(bootman) - Ground(_workFocus)).magnitude < 5f)
+                if (_hasWork && (WorkCarOnly || (Ground(bootman) - Ground(_workFocus)).magnitude < 5f))
                 {
                     // Look in from the driver's side, turned a little along the car so both wheels separate; prefer the
                     // side that keeps the view closest to north-up, and stay on the property (never inside the cafe).
@@ -160,7 +162,7 @@ namespace Bootman.Game
                         var look = (-_workOutward + _workForward * turn).normalized;
                         var rot = Quaternion.LookRotation(Quaternion.AngleAxis(WorkPitch, Vector3.Cross(Vector3.up, look)) * look, Vector3.up);
                         // Aim between the car's side and Bootman so he is never cut off at the frame edge
-                        var focus = Vector3.Lerp(_workFocus, new Vector3(bootman.x, _workFocus.y, bootman.z), .55f);
+                        var focus = WorkCarOnly ? _workFocus : Vector3.Lerp(_workFocus, new Vector3(bootman.x, _workFocus.y, bootman.z), .55f);
                         var pos = focus - rot * Vector3.forward * (d + 1f);
                         if (!OnProperty(pos)) continue;
                         if (!found || look.z > best.z) { best = look; workPos = pos; workRot = rot; found = true; }
