@@ -81,7 +81,8 @@ namespace Bootman.EditorTools
                 options = BuildOptions.Development
             });
             var s = report.summary;
-            Debug.Log($"[Bootman] Android build {s.result}: {s.outputPath} ({s.totalSize / (1024 * 1024)} MB, {s.totalErrors} errors, {s.totalTime})");
+            long bytes = File.Exists(ApkPath) ? new FileInfo(ApkPath).Length : 0;
+            Debug.Log($"[Bootman] Android build {s.result}: {s.outputPath} (APK {bytes / (1024f * 1024f):0.0} MB, {s.totalErrors} errors, {s.totalTime})");
             if (Application.isBatchMode) EditorApplication.Exit(s.result == BuildResult.Succeeded ? 0 : 1);
         }
     }
