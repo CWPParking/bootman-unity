@@ -17,7 +17,6 @@
 14. (Art) 2026-12-08 Chris's closeup images: shipped as UI art in Resources/Art (downscaled: cutout 394 px wide, sedan 900 px, clamp close-up 640 px JPG) rather than 3D textures. Turnaround kept as a reference only. Energy drink in the web game ("XS Summit") is to be called "Summit Charge" when ported.
 15. (Firebase #2) Unity talks to Firebase through REST (Identity Toolkit anonymous sign-up/refresh + the callable Functions HTTP protocol) instead of the native Firebase Unity SDK plus a WebGL .jslib bridge: one tested code path for Windows, Android, iOS and WebGL, testable outside Unity against the emulators, no native plugin size. Offline-only is the default; a backend is enabled by Resources/BootmanBackend.json.
 16. (Integration) Shared interfaces in Runtime/Contracts; the integration thread alone owns scenes, Packages, ProjectSettings, .meta files and runs Unity; workers use feature branches.
-
-- 2026-12-09 (Chris, decision card in the art thread): worn Santa Patrol costume pieces show on Bootman in the lot. This overrides the GAME_REQUIREMENTS rule that the navy uniform is never replaced in the world; with nothing worn he stays in the canonical navy uniform.
-- 2026-12-09 (Chris): scratch tickets are found only (no buy button); found tickets get rarer (5th booted car, then every 10-15, later 15-20).
-- 2026-12-09 (Chris): Android phones first for testing, then iOS.
+17. (Uniform) 2026-12-09 Chris, decision card in the art thread: worn Santa Patrol costume pieces show on Bootman in the lot. This overrides the GAME_REQUIREMENTS rule that the navy uniform is never replaced in the world; with nothing worn he stays in the canonical navy uniform.
+18. (Luck) 2026-12-09 Chris: scratch tickets are found only (no buy button); found tickets get rarer (5th booted car, then every 10-15, later 15-20).
+19. (Platforms) 2026-12-09 Chris: Android phones first for testing, then iOS.
