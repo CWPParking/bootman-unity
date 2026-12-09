@@ -120,5 +120,68 @@ namespace Bootman.Tests
             d.TestFrameCar(null);
             LogAssert.NoUnexpectedReceived();
         }
+
+        /// <summary>Boots five front-lot cars in the rules (driver flow settled at once), then checks the found ticket in
+        /// the scene: shown only on its own lot, picked up by a tap, and the wallet stays on the ledger.</summary>
+        [UnityTest]
+        public IEnumerator FoundTicketLiesOnItsLotAndPicksUp()
+        {
+            var tmp = Path.Combine(Application.temporaryCachePath, "ticket-save");
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            SceneManager.LoadScene("FrontLot");
+            yield return null;
+            var d = Object.FindAnyObjectByType<PatrolDirector>();
+            d.TestUseStore(new LocalSaveStore(tmp));
+            yield return new WaitForSeconds(1f);
+            d.TestBegin(true);
+            yield return null;
+            var s = d.State;
+            Assert.Greater(ShopRules.ApplyFastPass(s, "ticket-test"), 0);
+            Assert.IsTrue(d.TestTravel("courtyard"));
+            yield return WaitFor(() => !d.Animating, 20f);
+
+            d.enabled = false; // settle five front-lot boots in the rules while the scene shows the courtyard
+            var r = new SystemRandom(7);
+            s.Area = FrontLot.AreaId;
+            for (int n = 1; n <= 5; n++)
+            {
+                var j = s.JobsIn().FirstOrDefault(x => x.Status == JobStatus.Parked && PatrolEngine.Profile(x).Eligible);
+                if (j == null) { j = s.JobsIn().First(x => x.Status == JobStatus.Vacant && !(s.Arrival.Active && s.Arrival.SlotId == x.SlotId)); j.Status = JobStatus.Parked; j.Vehicle.CaseId = "unpaid"; j.Inspected = false; }
+                PatrolEngine.Inspect(s, j.SlotId); Assert.IsTrue(PatrolEngine.Install(s, j.SlotId), "boot " + n);
+                foreach (var b in s.JobsIn().Where(x => x.Status == JobStatus.Booted && !x.AlexBoots).ToList())
+                {
+                    for (int k = 0; k < 40 && b.Wait > 0; k++) { if (s.Remaining <= 30) s.Remaining = Rules.ShiftSeconds; PatrolEngine.Tick(s, 1, r); }
+                    var c = b.Customer; if (c.NeedsGreeting) PatrolEngine.Greet(s, b.SlotId);
+                    if (c.CrashCase) { PatrolEngine.RecordCrash(s, b.SlotId); PatrolEngine.AcknowledgeCrash(s, b.SlotId); }
+                    Appeals.Prepare(s, b.SlotId, r); if (Appeals.Pending(b.Customer)) Appeals.Answer(s, b.SlotId, false);
+                    PatrolEngine.Collect(s, b.SlotId, r);
+                }
+            }
+            s.Area = "courtyard";
+            Assert.IsNull(PatrolEngine.Validate(s), "five boots keep the save valid");
+            Assert.AreEqual(1, s.TicketDrops.Ground.Count, "a ticket fell at the 5th booted car");
+            d.enabled = true;
+            yield return null; yield return null;
+            Assert.AreEqual(0, d.TestTicketMarkers, "the front-lot ticket isn't drawn in the courtyard");
+
+            Assert.IsTrue(d.TestTravel(FrontLot.AreaId), "back to the front lot");
+            yield return WaitFor(() => !d.Animating, 20f);
+            yield return null;
+            Assert.AreEqual(1, d.TestTicketMarkers, "the ticket lies on the front lot");
+            yield return FrontLotSmokeTests.Shot("17-ticket-overview");
+            d.TestFrameCar(s.TicketDrops.Ground[0].SlotId);
+            yield return new WaitForSecondsRealtime(1.2f);
+            yield return FrontLotSmokeTests.Shot("18-ticket-close");
+            d.TestFrameCar(null);
+
+            Assert.IsTrue(d.TestPickUpTicket(), "pick it up");
+            yield return null;
+            Assert.AreEqual(0, d.TestTicketMarkers, "marker gone once picked up");
+            Assert.AreEqual(PatrolEngine.ExpectedCredits(s), s.Credits, "wallet on the ledger after the prize");
+            Assert.IsNull(PatrolEngine.Validate(s));
+            yield return new WaitForSecondsRealtime(.3f);
+            yield return FrontLotSmokeTests.Shot("19-ticket-picked");
+            LogAssert.NoUnexpectedReceived();
+        }
     }
 }
