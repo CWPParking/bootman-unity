@@ -50,6 +50,7 @@ Unity verification on Chris's PC (Unity 6000.6.12f1, URP 17.6.0, Input System on
 - No sound in the patrol yet. Crash events (every 20th customer) are not ported; those customers behave as ordinary customers for now.
 
 ## Blocked / not started
+- Android test build (Chris 2026-12-09: Android first, then iOS): Editor/BootmanAndroidBuild.cs (CheckAndroid, BuildTestApk; IL2CPP ARM64, API 26+, auto-rotate, placeholder id com.bootman.game, debug-signed). BLOCKED on Chris installing Unity Hub's Android Build Support (OpenJDK + SDK/NDK) for 6000.6.12f1 (run 50: module absent).
 - Android/iOS builds: Android/iOS modules not installed on Chris's PC. Web build not yet attempted. Interactive tap/touch input not yet verified by a person (project uses Input System only).
 - Firebase in a real project: needs Chris to create/select a dedicated Bootman dev Firebase project (Auth anonymous sign-in enabled, Functions deployed). Cloud-save choices (CloudSaveUi): restore a cloud save on a device with no local save, and keep-this-device / use-cloud on a conflict; compile-checked only, not yet exercised against a live backend in Unity.
 - Not started: beer pong, derby, other mini games, other lots/town, shop/equipment, Alex, appeals, crashes, rival/cat/community/secret events, tickets, wardrobe, messages, payments/store adapters.
