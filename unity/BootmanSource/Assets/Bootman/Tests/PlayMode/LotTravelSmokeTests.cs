@@ -179,7 +179,7 @@ namespace Bootman.Tests
             Assert.AreEqual(0, d.TestTicketMarkers, "marker gone once picked up");
             Assert.AreEqual(PatrolEngine.ExpectedCredits(s), s.Credits, "wallet on the ledger after the prize");
             Assert.IsNull(PatrolEngine.Validate(s));
-            yield return new WaitForSecondsRealtime(.3f);
+            yield return new WaitForSecondsRealtime(1.5f); // let the camera settle back from the close-up
             yield return FrontLotSmokeTests.Shot("19-ticket-picked");
             LogAssert.NoUnexpectedReceived();
         }
