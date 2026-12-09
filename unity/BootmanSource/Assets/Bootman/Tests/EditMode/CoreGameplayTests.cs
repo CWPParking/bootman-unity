@@ -1106,9 +1106,11 @@ namespace Bootman.Tests
         }
 
         [Test]
-        public void ScratchTicketCostsTwoCreditsAndPaysWhenFortyPercentIsScratched()
+        public void ScratchTicketPurchaseIsOffByRequirementAndTheWebRuleStillWorksWhenEnabled()
         {
             var s = Veteran(10); int credits = s.Credits; long now = 9_000_000; int saves = 0;
+            Assert.AreEqual("disabled", ScratchTickets.Buy(s, now, new Scripted(.5)).Reason, "requirements: found tickets only"); Assert.AreEqual(credits, s.Credits); Assert.IsFalse(ScratchTickets.Available(s, now).Ready);
+            ScratchTickets.PurchasesEnabled = true; try {
             var c = new PatrolCommands(() => s, new Scripted(.5, .86), () => saves++, () => now, () => "2026-12-08"); // .86 lands in the 5-credit band (85-95)
             Assert.IsTrue(c.ScratchBuy().Ok); Assert.AreEqual(credits - 20, s.Credits); Assert.AreEqual(3, c.ScratchTicket.PrizeIndex); Assert.AreEqual(1, c.ScratchWaiting);
             Assert.AreEqual("pending", c.ScratchBuy().Reason); Assert.IsNull(PatrolEngine.Validate(s));
@@ -1120,6 +1122,7 @@ namespace Bootman.Tests
             Assert.AreEqual("cooldown", c.ScratchBuy().Reason); now += 60_000; Assert.IsTrue(c.ScratchBuy().Ok); Assert.AreEqual(2, c.ScratchTicket.Number);
             Assert.IsTrue(c.ScratchRevealAll().NewlyRevealed); Assert.IsNull(PatrolEngine.Validate(s));
             s.Scratch.Counts[5]++; s.Credits += 250; Assert.IsNotNull(PatrolEngine.Validate(s), "a prize without a ticket");
+            } finally { ScratchTickets.PurchasesEnabled = false; }
         }
 
         [Test]
@@ -1138,7 +1141,7 @@ namespace Bootman.Tests
             Assert.AreEqual("missing", c.TicketPickup(999).Reason);
             var first = c.TicketPickup(c.TicketsOnGround[0].Id); Assert.IsTrue(first.Ok); Assert.AreEqual(1, first.Number); Assert.AreEqual(credits, s.Credits, "found tickets are free");
             Assert.IsTrue(c.TicketPickup(c.TicketsOnGround[0].Id).Ok); Assert.AreEqual(2, c.ScratchWaiting); Assert.AreEqual(onGround - 2, c.TicketsOnGround.Count); Assert.IsNull(PatrolEngine.Validate(s));
-            Assert.AreEqual("pending", c.ScratchOpenNext().Reason); Assert.AreEqual("pending", c.ScratchBuy().Reason);
+            Assert.AreEqual("pending", c.ScratchOpenNext().Reason); Assert.AreEqual("disabled", c.ScratchBuy().Reason);
             Assert.IsTrue(c.ScratchRevealAll().Ok); Assert.IsTrue(c.ScratchOpenNext().Ok); Assert.AreEqual(2, c.ScratchTicket.Number); Assert.IsTrue(c.ScratchRevealAll().Ok);
             Assert.AreEqual("empty", c.ScratchOpenNext().Reason); Assert.AreEqual(PatrolEngine.ExpectedCredits(s), s.Credits); Assert.IsNull(PatrolEngine.Validate(s));
             s.Scratch.Found++; Assert.IsNotNull(PatrolEngine.Validate(s), "a found ticket that never lay on the ground");

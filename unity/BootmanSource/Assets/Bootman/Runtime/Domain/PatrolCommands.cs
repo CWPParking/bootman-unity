@@ -239,6 +239,7 @@ namespace Bootman.Domain
         public ScratchAvailability ScratchReady => ScratchTickets.Available(S, _nowMs());
         public ScratchTicket ScratchTicket => S.Scratch.Active;
         public int ScratchWaiting => ScratchTickets.Waiting(S);
+        /// <summary>Buying tickets is switched off by the game requirements (found tickets only): this returns Reason "disabled". Do not show a buy button.</summary>
         public ScratchResult ScratchBuy(string operationId = null) { var r = ScratchTickets.Buy(S, _nowMs(), _rng, Op("scratch-buy", operationId)); Done(r.Ok || r.Reason == "cooldown"); return r; }
         /// <summary>Foil cells scratched this frame (index = row * 32 + column). Saves when the ticket is revealed, not per stroke.</summary>
         public ScratchResult ScratchCells(IEnumerable<int> cells) { var r = ScratchTickets.Scratch(S, cells); if (r.NewlyRevealed) Done(true); else if (r.Changed) Changed?.Invoke(); return r; }

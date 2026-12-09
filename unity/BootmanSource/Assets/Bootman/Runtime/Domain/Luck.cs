@@ -79,11 +79,15 @@ namespace Bootman.Domain
     /// minute, and its prize is fixed when bought: 50% nothing, 20% 1, 15% 2, 10% 5, 4% 10, 1% 25 credits. The foil is
     /// a 32 x 12 grid; scratching 40% of it reveals and pays the prize. Tickets found on the ground (TicketDrops) are
     /// free and queue up behind the one being scratched. Not ported: the web game's holiday clothing prizes on found tickets.
+    /// Buying is OFF: docs/GAME_REQUIREMENTS.md ("Promotion and found tickets") says found tickets only, no ticket
+    /// purchases. The web purchase rule is kept behind PurchasesEnabled so old ledgers still validate and it can be
+    /// turned on if Chris decides otherwise.
     /// </summary>
     public static class ScratchTickets
     {
         public const int Price = 20, Cols = 32, Rows = 12, Cells = Cols * Rows;
         public const long CooldownMs = 60_000;
+        public static bool PurchasesEnabled = false;
         public static readonly int RevealCells = (int)Math.Ceiling(Cells * .4);
         public static readonly (int credits, int chance)[] Prizes = { (0, 50), (10, 20), (20, 15), (50, 10), (100, 4), (250, 1) };
 
@@ -98,11 +102,12 @@ namespace Bootman.Domain
         {
             var g = s.Scratch; long clock = Math.Max(g.LastClock, Math.Max(0, nowMs)), remaining = g.LastBoughtAt < 0 ? 0 : Math.Max(0, CooldownMs - (clock - g.LastBoughtAt));
             bool pending = g.Active.Present && !g.Active.Revealed, affordable = s.Credits >= Price;
-            return new ScratchAvailability { Clock = clock, RemainingMs = remaining, Pending = pending, Affordable = affordable, Ready = remaining == 0 && !pending && affordable };
+            return new ScratchAvailability { Clock = clock, RemainingMs = remaining, Pending = pending, Affordable = affordable, Ready = PurchasesEnabled && remaining == 0 && !pending && affordable };
         }
 
         public static ScratchResult Buy(GameState s, long nowMs, IRandom rng, string operationId = null)
         {
+            if (!PurchasesEnabled) return new ScratchResult { Reason = "disabled" };
             if (!s.Started) return new ScratchResult { Reason = "not-started" };
             if (nowMs < 0) return new ScratchResult { Reason = "clock" };
             if (PatrolEngine.IsReplay(s, operationId)) return new ScratchResult { Reason = "duplicate" };
