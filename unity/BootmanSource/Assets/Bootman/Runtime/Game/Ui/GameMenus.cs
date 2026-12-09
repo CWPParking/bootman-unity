@@ -6,7 +6,7 @@ using UnityEngine.UIElements;
 
 namespace Bootman.Game.Ui
 {
-    public enum MenuScreen { Shop, Gear, Alex, Phone, Today, Settings }
+    public enum MenuScreen { Shop, Gear, Alex, Phone, Today, Settings, Scratch }
 
     /// <summary>What the menus need from the patrol. The menus only read State; every purchase or choice goes through
     /// PatrolDirector.Commands (PatrolCommands), which runs the rule, saves and raises Changed.</summary>
@@ -38,7 +38,7 @@ namespace Bootman.Game.Ui
         static Color Gold => Hud.Gold; static Color Green => Hud.Green; static Color Red => Hud.Red; static Color Muted => Hud.Muted;
         static readonly Color CardBg = new Color(.09f, .22f, .30f), Track = new Color(.04f, .12f, .17f);
 
-        readonly MenuContext _ctx; readonly VisualElement _root, _toolbar, _modal, _body; readonly Label _title, _wallet;
+        readonly MenuContext _ctx; readonly VisualElement _root, _toolbar, _modal, _scrollBody, _plain, _wrap; VisualElement _body; readonly Label _title, _wallet;
         readonly Dictionary<MenuScreen, Button> _tools = new Dictionary<MenuScreen, Button>();
         readonly Dictionary<MenuScreen, VisualElement> _badges = new Dictionary<MenuScreen, VisualElement>();
         readonly List<Action> _live = new List<Action>();   // per-frame updaters of the open screen (timers, progress bars)
@@ -58,7 +58,8 @@ namespace Bootman.Game.Ui
 
             // Toolbar: a rail of cream buttons down the left edge, clear of the vehicle sheet and the bottom buttons
             _toolbar = Hud.S(new VisualElement { name = "menu-toolbar", pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.left = 8; s.top = 104; s.flexDirection = FlexDirection.Column; });
-            foreach (var (screen, label) in new[] { (MenuScreen.Shop, "SHOP"), (MenuScreen.Gear, "GEAR"), (MenuScreen.Alex, "ALEX"), (MenuScreen.Phone, "PHONE"), (MenuScreen.Today, "TODAY"), (MenuScreen.Settings, "SET") })
+            // TICKET only appears while a found scratch ticket is waiting to be scratched
+            foreach (var (screen, label) in new[] { (MenuScreen.Shop, "SHOP"), (MenuScreen.Gear, "GEAR"), (MenuScreen.Alex, "ALEX"), (MenuScreen.Phone, "PHONE"), (MenuScreen.Today, "TODAY"), (MenuScreen.Settings, "SET"), (MenuScreen.Scratch, "TICKET") })
             {
                 var sc = screen;
                 var b = new Button(() => Open(sc)) { name = "menu-" + label.ToLowerInvariant() };
@@ -75,6 +76,7 @@ namespace Bootman.Game.Ui
                 var badge = Hud.S(new VisualElement { pickingMode = PickingMode.Ignore }, s => { s.position = Position.Absolute; s.right = -4; s.top = -4; s.width = 14; s.height = 14; s.backgroundColor = Red; Hud.Radius(s, 7); Hud.Border(s, 2, Cream); s.display = DisplayStyle.None; });
                 b.Add(badge); _toolbar.Add(b); _tools[sc] = b; _badges[sc] = badge;
             }
+            _tools[MenuScreen.Scratch].style.display = DisplayStyle.None;
             _root.Add(_toolbar);
 
             // Modal: dimmed backdrop, one card with header, scrolling body
@@ -90,12 +92,15 @@ namespace Bootman.Game.Ui
             var scroll = new ScrollView(ScrollViewMode.Vertical) { name = "menu-scroll" }; scroll.style.flexGrow = 1;
             // Drag to scroll; Unity's default grey scrollbar is hidden because it clashes with the navy theme
             scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden; scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            _scroll = scroll; _body = scroll.contentContainer; _body.style.paddingBottom = 18;
+            _scroll = scroll; _scrollBody = _body = scroll.contentContainer; _body.style.paddingBottom = 18;
             // Soft edges: rows fade into the card instead of being sliced by the scroll area's clip line
             var wrap = Hud.S(new VisualElement { name = "menu-scroll-wrap" }, s => { s.flexGrow = 1; s.flexShrink = 1; s.overflow = Overflow.Hidden; });
             wrap.Add(scroll); _fadeTop = Fade(true); _fadeBottom = Fade(false); wrap.Add(_fadeTop); wrap.Add(_fadeBottom); card.Add(wrap);
+            _wrap = wrap;
+            // The scratch card is dragged on, so it lives outside the scroll view (which would take the drag on a phone)
+            _plain = Hud.S(new VisualElement { name = "menu-plain" }, s => { s.flexGrow = 1; s.display = DisplayStyle.None; }); card.Add(_plain);
             scroll.verticalScroller.valueChanged += _ => UpdateFades();
-            _body.RegisterCallback<GeometryChangedEvent>(_ => UpdateFades());
+            _scrollBody.RegisterCallback<GeometryChangedEvent>(_ => UpdateFades());
             // With the scrollbar hidden, say plainly when there is more below
             _more = Hud.S(Hud.L("SCROLL FOR MORE", 11, Gold, true), s => { s.unityTextAlign = TextAnchor.MiddleCenter; s.marginTop = 4; s.flexShrink = 0; s.backgroundColor = Deep; Hud.Radius(s, 8); Hud.Pad(s, 3, 8); s.alignSelf = Align.Center; s.visibility = Visibility.Hidden; });
             _more.name = "menu-more"; _more.pickingMode = PickingMode.Ignore; card.Add(_more);
@@ -123,7 +128,7 @@ namespace Bootman.Game.Ui
 
         void UpdateFades()
         {
-            float y = _scroll.scrollOffset.y, hidden = _body.layout.height - _scroll.contentViewport.layout.height - y;
+            float y = _scroll.scrollOffset.y, hidden = _scrollBody.layout.height - _scroll.contentViewport.layout.height - y;
             _fadeTop.style.visibility = y > 2 ? Visibility.Visible : Visibility.Hidden;
             _fadeBottom.style.visibility = hidden > 6 ? Visibility.Visible : Visibility.Hidden;
         }
@@ -142,6 +147,7 @@ namespace Bootman.Game.Ui
         public void Close()
         {
             if (!IsOpen) return;
+            FlushScratch(); // keep what was scratched before the card closes
             IsOpen = false; _modal.style.display = DisplayStyle.None; _live.Clear(); if (_visible) _toolbar.style.display = DisplayStyle.Flex; OpenChanged?.Invoke(false);
         }
 
@@ -154,8 +160,10 @@ namespace Bootman.Game.Ui
             var s = S; if (s == null) return;
             UpdateBadges();
             if (!IsOpen) return;
-            if (s.Revision != _seenRevision) Rebuild(); else foreach (var f in _live) f();
-            float hidden = _body.layout.height - _scroll.contentViewport.layout.height - _scroll.scrollOffset.y;
+            // The scratch card is rebuilt only when the ticket itself changes, so a drag is never interrupted
+            if (Current == MenuScreen.Scratch) { if (ScratchSignature(s) != _scratchSig) Rebuild(); else FlushScratch(); }
+            else if (s.Revision != _seenRevision) Rebuild(); else foreach (var f in _live) f();
+            float hidden = Current == MenuScreen.Scratch ? 0 : _scrollBody.layout.height - _scroll.contentViewport.layout.height - _scroll.scrollOffset.y;
             _more.style.visibility = hidden > 6 ? Visibility.Visible : Visibility.Hidden; UpdateFades();
             _wallet.text = MenuText.Credits(s.Credits);
         }
@@ -170,6 +178,9 @@ namespace Bootman.Game.Ui
             Badge(MenuScreen.Alex, s.Rookie.ReportOpen || s.Rookie.ExplanationPending || Alex.Unlocked(s) && !s.Rookie.Hired);
             Badge(MenuScreen.Phone, req != null && req.Stage == "asking" || Rival.Current(s) != null);
             Badge(MenuScreen.Shop, ShopRules.EnergyIntroAvailable(s));
+            int tickets = ScratchTickets.Waiting(s);
+            Badge(MenuScreen.Scratch, tickets > 0);
+            _tools[MenuScreen.Scratch].style.display = tickets > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
         void Badge(MenuScreen m, bool on) { _badges[m].style.display = on ? DisplayStyle.Flex : DisplayStyle.None; }
 
@@ -177,7 +188,10 @@ namespace Bootman.Game.Ui
 
         void Rebuild()
         {
-            var s = S; _seenRevision = s.Revision; _live.Clear(); _body.Clear();
+            var s = S; _seenRevision = s.Revision; _live.Clear(); _scrollBody.Clear(); _plain.Clear();
+            bool scratch = Current == MenuScreen.Scratch;
+            _body = scratch ? _plain : _scrollBody; _scratchSig = ScratchSignature(s); _scratchPending.Clear();
+            _wrap.style.display = scratch ? DisplayStyle.None : DisplayStyle.Flex; _plain.style.display = scratch ? DisplayStyle.Flex : DisplayStyle.None;
             _wallet.text = MenuText.Credits(s.Credits);
             switch (Current)
             {
@@ -186,6 +200,7 @@ namespace Bootman.Game.Ui
                 case MenuScreen.Alex: _title.text = "ALEX"; BuildAlex(s); break;
                 case MenuScreen.Phone: _title.text = "PHONE"; BuildPhone(s); break;
                 case MenuScreen.Today: _title.text = "TODAY"; BuildToday(s); break;
+                case MenuScreen.Scratch: _title.text = "SCRATCH TICKET"; BuildScratch(s); break;
                 default: _title.text = "SETTINGS"; BuildSettings(); break;
             }
         }
@@ -474,6 +489,110 @@ namespace Bootman.Game.Ui
                 var id = lot.Id; var name = lot.Name;
                 Btn(row, solo ? "MOVE ALEX HERE" : "SEND ALEX HERE", ButtonStyle.Primary, true, () => { var res = cmd.AlexAssign(id); if (res.Ok) Done("Alex is heading to the " + name + "."); else AlexRefused(res.Reason); });
             }
+        }
+
+        // ------------------------------------------------------------------ scratch ticket (found on the ground only)
+
+        string _scratchSig = ""; readonly List<int> _scratchPending = new List<int>();
+        VisualElement[] _foil; Action<float> _scratchBar; Vector2 _scratchLast; bool _scratching;
+
+        static string ScratchSignature(GameState s) { var t = s.Scratch.Active; return t.Present + ":" + t.Number + ":" + t.Revealed + ":" + s.Scratch.Queued.Count; }
+        static string PrizeText(int prizeIndex) { int c = ScratchTickets.Prizes[prizeIndex].credits; return c > 0 ? MenuText.Credits(c).ToUpperInvariant() : "NO PRIZE"; }
+
+        void BuildScratch(GameState s)
+        {
+            var g = s.Scratch; var t = g.Active; _foil = null; _scratchBar = null; _scratching = false;
+            if (!t.Present)
+            {
+                Card("No ticket yet", "Scratch tickets turn up on the ground near cars you have booted. Tap one on the lot to pick it up.");
+                return;
+            }
+            var c = Card("Ticket #" + t.Number, t.Revealed ? null : "Rub the silver panel to scratch it off.", g.Queued.Count > 0 ? "+" + g.Queued.Count + " MORE" : null);
+
+            // The ticket: gold paper, cream prize window, silver foil on top
+            var paper = Hud.S(new VisualElement { name = "scratch-ticket" }, st => { st.backgroundColor = Gold; Hud.Radius(st, 12); Hud.Pad(st, 8, 8); st.marginTop = 8; Hud.Border(st, 2, Deep); });
+            paper.Add(Hud.S(Hud.L("LUCKY BOOT", 15, Deep, true), st => { st.unityTextAlign = TextAnchor.MiddleCenter; st.marginBottom = 5; }));
+            var window = Hud.S(new VisualElement { name = "scratch-window" }, st => { st.height = 132; st.backgroundColor = Cream; Hud.Radius(st, 6); st.justifyContent = Justify.Center; st.alignItems = Align.Center; st.overflow = Overflow.Hidden; });
+            int credits = ScratchTickets.Prizes[t.PrizeIndex].credits;
+            window.Add(Hud.L(PrizeText(t.PrizeIndex), 30, credits > 0 ? Green : Deep, true));
+            window.Add(Hud.L(credits > 0 ? "WINNER" : "Better luck next time", 13, Deep, credits > 0));
+            paper.Add(window); c.Add(paper);
+
+            if (t.Revealed)
+            {
+                Note(c, credits > 0 ? "You won " + MenuText.Credits(credits) + ". It is already in your wallet." : "Nothing on this one.", credits > 0 ? Green : Cream);
+                if (g.Queued.Count > 0) Btn(c, "NEXT TICKET", ButtonStyle.Gold, true, () => { if (_ctx.Commands.ScratchOpenNext().Ok) { _ctx.Changed?.Invoke(); Rebuild(); } });
+                Btn(c, "DONE", g.Queued.Count > 0 ? ButtonStyle.Secondary : ButtonStyle.Primary, true, Close);
+            }
+            else
+            {
+                var foil = Hud.S(new VisualElement { name = "scratch-foil" }, st => { st.position = Position.Absolute; st.left = 0; st.right = 0; st.top = 0; st.bottom = 0; });
+                _foil = new VisualElement[ScratchTickets.Cells];
+                var silverA = new Color(.75f, .78f, .81f); var silverB = new Color(.70f, .73f, .77f);
+                for (int row = 0; row < ScratchTickets.Rows; row++)
+                {
+                    var line = Hud.S(new VisualElement { pickingMode = PickingMode.Ignore }, st => { st.flexDirection = FlexDirection.Row; st.flexGrow = 1; });
+                    for (int col = 0; col < ScratchTickets.Cols; col++)
+                    {
+                        var cell = new VisualElement { pickingMode = PickingMode.Ignore };
+                        cell.style.flexGrow = 1; cell.style.backgroundColor = (row + col / 2) % 2 == 0 ? silverA : silverB;
+                        line.Add(cell); _foil[row * ScratchTickets.Cols + col] = cell;
+                    }
+                    foil.Add(line);
+                }
+                foreach (int done in t.Cells) if (done >= 0 && done < _foil.Length) _foil[done].style.visibility = Visibility.Hidden;
+                foil.RegisterCallback<PointerDownEvent>(e => { _scratching = true; foil.CapturePointer(e.pointerId); _scratchLast = e.localPosition; ScratchAt(foil, e.localPosition, e.localPosition); e.StopPropagation(); });
+                foil.RegisterCallback<PointerMoveEvent>(e => { if (!_scratching) return; ScratchAt(foil, _scratchLast, e.localPosition); _scratchLast = e.localPosition; e.StopPropagation(); });
+                foil.RegisterCallback<PointerUpEvent>(e => { _scratching = false; if (foil.HasPointerCapture(e.pointerId)) foil.ReleasePointer(e.pointerId); FlushScratch(); });
+                foil.RegisterCallback<PointerCaptureOutEvent>(_ => { _scratching = false; FlushScratch(); });
+                window.Add(foil);
+                _scratchBar = Bar(c, Gold); _scratchBar(Mathf.Min(1f, t.Cells.Count / (float)ScratchTickets.RevealCells));
+                Btn(c, "REVEAL IT FOR ME", ButtonStyle.Secondary, true, () => ScratchFinished(_ctx.Commands.ScratchRevealAll()));
+            }
+            var totals = Card("Your tickets");
+            Stat(totals, "Found", g.Found.ToString());
+            Stat(totals, "Won so far", MenuText.Credits(ScratchTickets.Winnings(g)));
+        }
+
+        // Scratches every foil cell within a thumb's width of the stroke from a to b (local points on the foil).
+        void ScratchAt(VisualElement foil, Vector2 a, Vector2 b)
+        {
+            if (_foil == null) return;
+            float w = foil.layout.width, h = foil.layout.height; if (w < 1 || h < 1) return;
+            float cw = w / ScratchTickets.Cols, ch = h / ScratchTickets.Rows, brush = Mathf.Max(cw, ch) * 1.6f;
+            int steps = Mathf.Max(1, Mathf.CeilToInt((b - a).magnitude / (cw * .5f)));
+            for (int i = 0; i <= steps; i++)
+            {
+                var p = Vector2.Lerp(a, b, i / (float)steps);
+                int c0 = Mathf.FloorToInt((p.x - brush) / cw), c1 = Mathf.FloorToInt((p.x + brush) / cw), r0 = Mathf.FloorToInt((p.y - brush) / ch), r1 = Mathf.FloorToInt((p.y + brush) / ch);
+                for (int row = Mathf.Max(0, r0); row <= Mathf.Min(ScratchTickets.Rows - 1, r1); row++)
+                    for (int col = Mathf.Max(0, c0); col <= Mathf.Min(ScratchTickets.Cols - 1, c1); col++)
+                    {
+                        var centre = new Vector2((col + .5f) * cw, (row + .5f) * ch);
+                        int id = row * ScratchTickets.Cols + col;
+                        if ((centre - p).sqrMagnitude > brush * brush || _foil[id].style.visibility == Visibility.Hidden) continue;
+                        _foil[id].style.visibility = Visibility.Hidden; _scratchPending.Add(id);
+                    }
+            }
+            if (_scratchPending.Count >= 12) FlushScratch();
+        }
+
+        // Reports scratched cells to the rules; at 40% the rules reveal the ticket and pay the prize once.
+        void FlushScratch()
+        {
+            if (_scratchPending.Count == 0 || Current != MenuScreen.Scratch) return;
+            var cells = _scratchPending.ToArray(); _scratchPending.Clear();
+            var r = _ctx.Commands.ScratchCells(cells);
+            _seenRevision = S.Revision;
+            if (r.Ok && !r.NewlyRevealed) _scratchBar?.Invoke(r.Progress);
+            if (r.NewlyRevealed) ScratchFinished(r);
+        }
+
+        void ScratchFinished(ScratchResult r)
+        {
+            if (!r.Ok) { Rebuild(); return; }
+            _scratching = false;
+            Done(r.Credits > 0 ? "Scratch ticket #" + r.Number + ": +" + MenuText.Credits(r.Credits) + "!" : "Scratch ticket #" + r.Number + ": no prize this time.", r.Credits > 0 ? Green : Cream);
         }
 
         // ------------------------------------------------------------------ phone: community and rival

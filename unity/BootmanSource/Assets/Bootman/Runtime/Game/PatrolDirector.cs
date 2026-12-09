@@ -555,21 +555,19 @@ namespace Bootman.Game
 
         // ---------------------------------------------------------------- found scratch tickets
 
-        /// <summary>Until a scratch-card screen exists, a picked-up ticket is revealed at once and its prize shown as a
-        /// toast. A scratch-card UI should set this to false and drive Commands.ScratchCells itself.</summary>
-        public bool AutoRevealTickets = true;
+        /// <summary>False (default): a picked-up ticket opens the scratch-card screen (GameMenus, MenuScreen.Scratch).
+        /// True: it is revealed at once and its prize shown as a toast (tests, or a build without the screen).</summary>
+        public bool AutoRevealTickets = false;
         readonly Dictionary<int, GameObject> _tickets = new Dictionary<int, GameObject>();
 
-        /// <summary>Draws a small gold ticket on the ground for every drop in the lot being shown (placeholder art).</summary>
+        /// <summary>Shows a TicketView for every drop in the lot being shown.</summary>
         void SyncTickets()
         {
             var here = _mode == Mode.Playing ? Commands.TicketsOnGround : new List<TicketDrop>();
             foreach (var drop in here)
             {
-                if (_tickets.TryGetValue(drop.Id, out var go) && go) { go.transform.localEulerAngles = new Vector3(0, Time.time * 60f % 360f, 0); continue; }
-                go = Shapes.Prim(PrimitiveType.Cube, "ScratchTicket", _carsRoot, new Vector3(drop.X, .06f, drop.Z), new Vector3(.5f, .03f, .3f), Mats.Get(Hud.Gold, .6f, true), default, true);
-                go.GetComponent<BoxCollider>().size = new Vector3(2.4f, 14f, 3.4f); // a comfortable tap target (about 1.2 m x 0.4 m x 1 m)
-                go.AddComponent<TicketMarker>().DropId = drop.Id; _tickets[drop.Id] = go;
+                if (_tickets.TryGetValue(drop.Id, out var go) && go) continue;
+                _tickets[drop.Id] = TicketView.Build(_carsRoot, drop); // hovering ticket over a pulsing ring (art/UI)
             }
             foreach (var id in _tickets.Keys.ToList())
                 if (!here.Any(d => d.Id == id)) { if (_tickets[id]) Destroy(_tickets[id]); _tickets.Remove(id); }
@@ -580,7 +578,7 @@ namespace Bootman.Game
             var picked = Commands.TicketPickup(dropId);
             if (!picked.Ok) return;
             _hud.Toast("You found a scratch ticket!", Hud.Gold, 2.4f);
-            if (!AutoRevealTickets) return;
+            if (!AutoRevealTickets) { _menus.Open(Bootman.Game.Ui.MenuScreen.Scratch); return; } // the player scratches it on the card screen
             for (int guard = 0; guard < 50 && Commands.ScratchWaiting > 0; guard++)
             {
                 if (Commands.ScratchTicket.Revealed && !Commands.ScratchOpenNext().Ok) break;
