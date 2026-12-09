@@ -77,6 +77,17 @@ namespace Bootman.Tests
         }
 
         [Test]
+        public void FastPassLetsTheAlexSoloSmokeTestHireAndAssignHim()
+        {
+            var s = PatrolEngine.Fresh(); PatrolEngine.StartShift(s);
+            var c = new PatrolCommands(() => s, new SystemRandom(3), () => { }, () => 0, () => "2026-12-09");
+            Assert.Greater(ShopRules.ApplyFastPass(s, "alex-test"), 0);
+            Assert.IsTrue(s.Rookie.Hired, "the fast pass hires Alex");
+            Assert.IsTrue(c.AlexAssign("courtyard").Ok, "assign");
+            Assert.IsNull(PatrolEngine.Validate(s));
+        }
+
+        [Test]
         public void HatchbackSitsOnTheLotClearOfEveryBay()
         {
             foreach (var area in OtherLots)

@@ -73,5 +73,48 @@ namespace Bootman.Tests
             yield return FrontLotSmokeTests.Shot("14-back-front");
             LogAssert.NoUnexpectedReceived();
         }
+
+        [UnityTest]
+        public IEnumerator AlexPatrolsTheCourtyardOnHisOwnWhileBootmanWorksTheFrontLot()
+        {
+            var tmp = Path.Combine(Application.temporaryCachePath, "alex-solo-save");
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+            SceneManager.LoadScene("FrontLot");
+            yield return null;
+            var d = Object.FindAnyObjectByType<PatrolDirector>();
+            d.TestUseStore(new LocalSaveStore(tmp));
+            yield return new WaitForSeconds(1f);
+            d.TestBegin(true);
+            yield return null;
+            var s = d.State;
+            Assert.Greater(ShopRules.ApplyFastPass(s, "alex-test"), 0, "fast pass: every lot open and Alex free to hire");
+            Assert.IsTrue(d.State.Rookie.Hired, "the fast pass hires Alex");
+            Assert.IsTrue(d.Commands.AlexAssign("courtyard").Ok, "send Alex to the courtyard");
+            Assert.AreEqual(FrontLot.AreaId, s.Area, "Bootman stays on the front lot");
+
+            Time.timeScale = 10f; // Alex runs on scaled patrol time
+            try
+            {
+                float end = Time.realtimeSinceStartup + 60f;
+                while (Time.realtimeSinceStartup < end && !s.JobsIn("courtyard").Any(j => j.Status == JobStatus.Booted && j.AlexBoots))
+                {
+                    if (s.Rookie.ExplanationPending) d.Commands.AlexHearExplanation();
+                    yield return null;
+                }
+            }
+            finally { Time.timeScale = 1f; }
+            Assert.IsTrue(s.JobsIn("courtyard").Any(j => j.Status == JobStatus.Booted && j.AlexBoots), "Alex booted a courtyard car on his own");
+            Assert.AreEqual(8, PatrolEngine.Stats(s).Ready, "Bootman's own boots stay in his trunk");
+            Assert.IsNull(PatrolEngine.Validate(s));
+
+            d.Menus.Open(Bootman.Game.Ui.MenuScreen.Alex);
+            yield return new WaitForSecondsRealtime(.35f);
+            yield return FrontLotSmokeTests.Shot("15-alex-solo-menu");
+            d.Menus.Close();
+            Assert.IsTrue(d.TestTravel("courtyard"), "Bootman can drive over to see");
+            yield return WaitFor(() => !d.Animating, 20f);
+            yield return FrontLotSmokeTests.Shot("16-alex-booted-courtyard");
+            LogAssert.NoUnexpectedReceived();
+        }
     }
 }
