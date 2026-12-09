@@ -508,23 +508,28 @@ namespace Bootman.Game.Ui
                 Card("No ticket yet", "Scratch tickets turn up on the ground near cars you have booted. Tap one on the lot to pick it up.");
                 return;
             }
-            var c = Card("Ticket #" + t.Number, t.Revealed ? null : "Rub the silver panel to scratch it off.", g.Queued.Count > 0 ? "+" + g.Queued.Count + " MORE" : null);
+            // Fixed sizes, nothing flexes: stacked on a tall screen, ticket beside the buttons on a wide (landscape) one
+            bool wide = _root.resolvedStyle.width > _root.resolvedStyle.height * 1.2f;
+            var c = Card("Ticket #" + t.Number, t.Revealed || wide ? null : "Rub the silver panel to scratch it off.", g.Queued.Count > 0 ? "+" + g.Queued.Count + " MORE" : null);
+            c.style.flexShrink = 0; foreach (var child in c.Children()) child.style.flexShrink = 0;
+            var layout = Hud.S(new VisualElement { name = "scratch-layout" }, st => { st.flexDirection = wide ? FlexDirection.Row : FlexDirection.Column; st.marginTop = 8; st.flexShrink = 0; });
+            var side = Hud.S(new VisualElement { name = "scratch-side" }, st => { st.flexShrink = 0; if (wide) { st.width = Length.Percent(40); st.marginLeft = 12; st.justifyContent = Justify.Center; } });
 
             // The ticket: gold paper, cream prize window, silver foil on top
-            var paper = Hud.S(new VisualElement { name = "scratch-ticket" }, st => { st.backgroundColor = Gold; Hud.Radius(st, 12); Hud.Pad(st, 8, 8); st.marginTop = 8; Hud.Border(st, 2, Deep); st.flexGrow = 1; st.flexShrink = 1; st.maxHeight = 190; });
+            var paper = Hud.S(new VisualElement { name = "scratch-ticket" }, st => { st.backgroundColor = Gold; Hud.Radius(st, 12); Hud.Pad(st, 8, 8); Hud.Border(st, 2, Deep); st.flexShrink = 0; if (wide) { st.flexGrow = 1; st.flexBasis = 0; } });
             paper.Add(Hud.S(Hud.L("LUCKY BOOT", 15, Deep, true), st => { st.unityTextAlign = TextAnchor.MiddleCenter; st.marginBottom = 5; st.flexShrink = 0; }));
-            var window = Hud.S(new VisualElement { name = "scratch-window" }, st => { st.flexGrow = 1; st.flexShrink = 1; st.minHeight = 72; st.maxHeight = 132; st.backgroundColor = Cream; Hud.Radius(st, 6); st.justifyContent = Justify.Center; st.alignItems = Align.Center; st.overflow = Overflow.Hidden; });
+            var window = Hud.S(new VisualElement { name = "scratch-window" }, st => { st.height = wide ? 112 : 132; st.flexShrink = 0; st.backgroundColor = Cream; Hud.Radius(st, 6); st.justifyContent = Justify.Center; st.alignItems = Align.Center; st.overflow = Overflow.Hidden; });
             int credits = ScratchTickets.Prizes[t.PrizeIndex].credits;
             window.Add(Hud.L(PrizeText(t.PrizeIndex), 30, credits > 0 ? Green : Deep, true));
             window.Add(Hud.L(credits > 0 ? "WINNER" : "Better luck next time", 13, Deep, credits > 0));
             foreach (var line in window.Children()) line.style.flexShrink = 0;
-            paper.Add(window); c.Add(paper);
+            paper.Add(window); layout.Add(paper); layout.Add(side); c.Add(layout);
 
             if (t.Revealed)
             {
-                Note(c, credits > 0 ? "You won " + MenuText.Credits(credits) + ". It is already in your wallet." : "Nothing on this one.", credits > 0 ? Green : Cream);
-                if (g.Queued.Count > 0) Btn(c, "NEXT TICKET", ButtonStyle.Gold, true, () => { if (_ctx.Commands.ScratchOpenNext().Ok) { _ctx.Changed?.Invoke(); Rebuild(); } });
-                Btn(c, "DONE", g.Queued.Count > 0 ? ButtonStyle.Secondary : ButtonStyle.Primary, true, Close);
+                Note(side, credits > 0 ? "You won " + MenuText.Credits(credits) + ". It is already in your wallet." : "Nothing on this one.", credits > 0 ? Green : Cream);
+                if (g.Queued.Count > 0) Btn(side, "NEXT TICKET", ButtonStyle.Gold, true, () => { if (_ctx.Commands.ScratchOpenNext().Ok) { _ctx.Changed?.Invoke(); Rebuild(); } });
+                Btn(side, "DONE", g.Queued.Count > 0 ? ButtonStyle.Secondary : ButtonStyle.Primary, true, Close);
             }
             else
             {
@@ -548,13 +553,11 @@ namespace Bootman.Game.Ui
                 foil.RegisterCallback<PointerUpEvent>(e => { _scratching = false; if (foil.HasPointerCapture(e.pointerId)) foil.ReleasePointer(e.pointerId); FlushScratch(); });
                 foil.RegisterCallback<PointerCaptureOutEvent>(_ => { _scratching = false; FlushScratch(); });
                 window.Add(foil);
-                _scratchBar = Bar(c, Gold); _scratchBar(Mathf.Min(1f, t.Cells.Count / (float)ScratchTickets.RevealCells));
-                Btn(c, "REVEAL IT FOR ME", ButtonStyle.Secondary, true, () => ScratchFinished(_ctx.Commands.ScratchRevealAll()));
+                _scratchBar = Bar(side, Gold); _scratchBar(Mathf.Min(1f, t.Cells.Count / (float)ScratchTickets.RevealCells));
+                Btn(side, "REVEAL IT FOR ME", ButtonStyle.Secondary, true, () => ScratchFinished(_ctx.Commands.ScratchRevealAll()));
             }
-            Stat(c, "Tickets found " + g.Found, "Won so far " + MenuText.Credits(ScratchTickets.Winnings(g)));
-            // Short screens (landscape): only the ticket itself gives up height; text rows, bar and buttons never shrink
-            c.style.flexGrow = 1; c.style.flexShrink = 1;
-            foreach (var child in c.Children()) if (child != paper) child.style.flexShrink = 0;
+            Stat(side, "Tickets found " + g.Found, "Won so far " + MenuText.Credits(ScratchTickets.Winnings(g)));
+            foreach (var child in side.Children()) child.style.flexShrink = 0;
         }
 
         // Scratches every foil cell within a thumb's width of the stroke from a to b (local points on the foil).
@@ -562,18 +565,21 @@ namespace Bootman.Game.Ui
         {
             if (_foil == null) return;
             float w = foil.layout.width, h = foil.layout.height; if (w < 1 || h < 1) return;
-            float cw = w / ScratchTickets.Cols, ch = h / ScratchTickets.Rows, brush = Mathf.Max(cw, ch) * 1.6f;
-            int steps = Mathf.Max(1, Mathf.CeilToInt((b - a).magnitude / (cw * .5f)));
+            // Brush of 1.3 cells each way, measured in cells so a wide foil is no easier: one pass clears about three of
+            // the twelve rows, and 40% takes two or three passes.
+            float cw = w / ScratchTickets.Cols, ch = h / ScratchTickets.Rows; const float brush = 1.3f;
+            int steps = Mathf.Max(1, Mathf.CeilToInt(Mathf.Max(Mathf.Abs(b.x - a.x) / cw, Mathf.Abs(b.y - a.y) / ch) * 2f));
             for (int i = 0; i <= steps; i++)
             {
                 var p = Vector2.Lerp(a, b, i / (float)steps);
-                int c0 = Mathf.FloorToInt((p.x - brush) / cw), c1 = Mathf.FloorToInt((p.x + brush) / cw), r0 = Mathf.FloorToInt((p.y - brush) / ch), r1 = Mathf.FloorToInt((p.y + brush) / ch);
+                float px = p.x / cw, py = p.y / ch; // stroke point in cell units
+                int c0 = Mathf.FloorToInt(px - brush), c1 = Mathf.FloorToInt(px + brush), r0 = Mathf.FloorToInt(py - brush), r1 = Mathf.FloorToInt(py + brush);
                 for (int row = Mathf.Max(0, r0); row <= Mathf.Min(ScratchTickets.Rows - 1, r1); row++)
                     for (int col = Mathf.Max(0, c0); col <= Mathf.Min(ScratchTickets.Cols - 1, c1); col++)
                     {
-                        var centre = new Vector2((col + .5f) * cw, (row + .5f) * ch);
+                        float dx = col + .5f - px, dy = row + .5f - py;
                         int id = row * ScratchTickets.Cols + col;
-                        if ((centre - p).sqrMagnitude > brush * brush || _foil[id].style.visibility == Visibility.Hidden) continue;
+                        if (dx * dx + dy * dy > brush * brush || _foil[id].style.visibility == Visibility.Hidden) continue;
                         _foil[id].style.visibility = Visibility.Hidden; _scratchPending.Add(id);
                     }
             }
