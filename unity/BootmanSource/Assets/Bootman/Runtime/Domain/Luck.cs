@@ -193,8 +193,8 @@ namespace Bootman.Domain
 
     /// <summary>
     /// Scratch tickets dropped on the ground, from reference-web/dist/ticket-drops.js (release 83) with Chris's rarity
-    /// change of 2026-12-09. A booted car (two clamps still count as one car) sometimes leaves a free ticket 2.5 m in
-    /// front of it, to be picked up with ScratchTickets.Pickup. The first ticket falls at the 5th booted car; the next
+    /// change of 2026-12-09. A booted car (two clamps still count as one car) sometimes leaves a free ticket 3 m
+    /// behind it, to be picked up with ScratchTickets.Pickup. The first ticket falls at the 5th booted car; the next
     /// three come 10 to 15 booted cars apart; after that, 15 to 20 apart. (The web game used 5 to 10 throughout.)
     /// The web game drew the gap with the browser's random source; here it is a fixed hash of the car and the count
     /// so that an install never needs a random source and replays the same way.
@@ -208,7 +208,7 @@ namespace Bootman.Domain
         /// <summary>Smallest and largest number of booted cars between ticket number `earned` and the next one.</summary>
         public static (int min, int max) GapAfter(int earned) => earned <= EarlyTickets ? (EarlyMin, EarlyMax) : (LateMin, LateMax);
         static long LatestAt(int earned) => Min + (long)EarlyMax * Math.Min(earned - 1, EarlyTickets) + (long)LateMax * Math.Max(0, earned - 1 - EarlyTickets);
-        const float Ahead = 2.5f;
+        const float Ahead = 3f; // metres from the car's centre; the ticket lies behind the car, on the aisle side of a nose-in bay
 
         static double Hash(string text) { uint h = 2166136261; unchecked { foreach (char c in text) { h ^= c; h *= 16777619; } h ^= h >> 15; h *= 2246822519; h ^= h >> 13; } return h / 4294967296.0; }
 
@@ -216,7 +216,7 @@ namespace Bootman.Domain
         {
             var d = s.TicketDrops; d.Booted++; if (d.Booted < d.NextAt) return null;
             var slot = Lots.Get(job.SlotId); double heading = slot.HeadingDeg * Math.PI / 180;
-            var drop = new TicketDrop { Id = ++d.Earned, Area = slot.Area, SlotId = slot.Id, X = slot.X + (float)Math.Sin(heading) * Ahead, Z = slot.Z + (float)Math.Cos(heading) * Ahead };
+            var drop = new TicketDrop { Id = ++d.Earned, Area = slot.Area, SlotId = slot.Id, X = slot.X - (float)Math.Sin(heading) * Ahead, Z = slot.Z - (float)Math.Cos(heading) * Ahead };
             d.Ground.Add(drop); d.LastAt = d.Booted;
             var gap = GapAfter(d.Earned);
             d.NextAt = d.Booted + gap.min + (int)Math.Floor(Hash("ticket:" + job.Vehicle.Serial + ":" + d.Booted) * (gap.max - gap.min + 1));

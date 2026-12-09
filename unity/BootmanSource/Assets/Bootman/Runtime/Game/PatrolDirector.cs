@@ -197,6 +197,8 @@ namespace Bootman.Game
         {
             foreach (var v in _cars.Values) if (v) Destroy(v.gameObject);
             _cars.Clear(); _animating.Clear();
+            foreach (var t in _tickets.Values) if (t) Destroy(t);
+            _tickets.Clear();
             foreach (var d in _drivers.Values) if (d.View) Destroy(d.View.gameObject);
             _drivers.Clear(); DropHandClamps(); _busy = false; _awaitingPickup = _notYetStowed = 0; _stow = null;
             PlaceBootmanAtVan();
@@ -244,6 +246,7 @@ namespace Bootman.Game
                 if (_s.Revision != _savedRevision || _saveTimer > 5f) Save();
             }
             SyncCars();
+            SyncTickets();
             UpdateDrivers();
             if (!_busy && _stow == null) _bootman.Pose(0, 0, 0, 0, 0, Time.deltaTime);
             _van.ShowReady(Mathf.Clamp(PatrolEngine.Stats(_s).Ready + _awaitingPickup - _notYetStowed, 0, Rules.Capacity));
@@ -550,12 +553,55 @@ namespace Bootman.Game
 
         // ---------------------------------------------------------------- input / selection
 
+        // ---------------------------------------------------------------- found scratch tickets
+
+        /// <summary>Until a scratch-card screen exists, a picked-up ticket is revealed at once and its prize shown as a
+        /// toast. A scratch-card UI should set this to false and drive Commands.ScratchCells itself.</summary>
+        public bool AutoRevealTickets = true;
+        readonly Dictionary<int, GameObject> _tickets = new Dictionary<int, GameObject>();
+
+        /// <summary>Draws a small gold ticket on the ground for every drop in the lot being shown (placeholder art).</summary>
+        void SyncTickets()
+        {
+            var here = _mode == Mode.Playing ? Commands.TicketsOnGround : new List<TicketDrop>();
+            foreach (var drop in here)
+            {
+                if (_tickets.TryGetValue(drop.Id, out var go) && go) { go.transform.localEulerAngles = new Vector3(0, Time.time * 60f % 360f, 0); continue; }
+                go = Shapes.Prim(PrimitiveType.Cube, "ScratchTicket", _carsRoot, new Vector3(drop.X, .06f, drop.Z), new Vector3(.5f, .03f, .3f), Mats.Get(Hud.Gold, .6f, true), default, true);
+                go.GetComponent<BoxCollider>().size = new Vector3(2.4f, 14f, 3.4f); // a comfortable tap target (about 1.2 m x 0.4 m x 1 m)
+                go.AddComponent<TicketMarker>().DropId = drop.Id; _tickets[drop.Id] = go;
+            }
+            foreach (var id in _tickets.Keys.ToList())
+                if (!here.Any(d => d.Id == id)) { if (_tickets[id]) Destroy(_tickets[id]); _tickets.Remove(id); }
+        }
+
+        void PickUpTicket(int dropId)
+        {
+            var picked = Commands.TicketPickup(dropId);
+            if (!picked.Ok) return;
+            _hud.Toast("You found a scratch ticket!", Hud.Gold, 2.4f);
+            if (!AutoRevealTickets) return;
+            for (int guard = 0; guard < 50 && Commands.ScratchWaiting > 0; guard++)
+            {
+                if (Commands.ScratchTicket.Revealed && !Commands.ScratchOpenNext().Ok) break;
+                var r = Commands.ScratchRevealAll(); if (!r.Ok) break;
+                if (r.Credits > 0) _hud.Toast($"Scratch ticket #{r.Number}: +{Rules.FormatCredits(r.Credits)} credits!", Hud.Green, 3f);
+                else _hud.Toast($"Scratch ticket #{r.Number}: no prize this time.", Hud.Cream, 2.6f);
+            }
+        }
+
+        /// <summary>Test hook: picks up the first ticket lying in the current lot. False when there is none.</summary>
+        public bool TestPickUpTicket() { var d = Commands.TicketsOnGround.FirstOrDefault(); if (d == null) return false; PickUpTicket(d.Id); return true; }
+        public int TestTicketMarkers => _tickets.Count(t => t.Value);
+
         void OnWorldTapped(Vector2 screen)
         {
             if (_mode != Mode.Playing || Blocked) return;
             var ray = _cam.ScreenPointToRay(screen);
             if (Physics.Raycast(ray, out var hit, 500f))
             {
+                var ticket = hit.collider.GetComponentInParent<TicketMarker>();
+                if (ticket != null) { if (!_busy) PickUpTicket(ticket.DropId); return; }
                 var view = hit.collider.GetComponentInParent<VehicleView>();
                 if (view != null && view.SlotId != "van")
                 {
@@ -897,4 +943,7 @@ namespace Bootman.Game
             DropHandClamps(); _notYetStowed = 0; _stow = null;
         }
     }
+
+    /// <summary>Marks the ground object for one found scratch ticket (TicketDrop.Id).</summary>
+    public class TicketMarker : MonoBehaviour { public int DropId; }
 }
