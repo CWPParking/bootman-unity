@@ -204,8 +204,8 @@ namespace Bootman.Tests
                 {
                     float x = (row % 2 == 0) ? Mathf.Lerp(box.xMin, box.xMax, k / 10f) : Mathf.Lerp(box.xMax, box.xMin, k / 10f);
                     SendPointer<PointerMoveEvent>(foil, EventType.MouseDrag, new Vector2(x, y));
+                    if (row == 0 && k == 4) { yield return null; yield return FrontLotSmokeTests.Shot("20-scratch-half"); }
                 }
-                if (row == 1) { yield return null; yield return FrontLotSmokeTests.Shot("20-scratch-half"); }
             }
             SendPointer<PointerUpEvent>(foil, EventType.MouseUp, new Vector2(box.xMax - 2, box.yMax - 2));
             yield return null;
