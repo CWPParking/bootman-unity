@@ -111,6 +111,9 @@ namespace Bootman.Game
         }
         public void TestUniform(string colour) { _s.Shop.Uniform = colour; ApplyUniform(); }
         public bool TestTravel(string area) => TravelTo(area);
+        /// <summary>Test only: hold the work camera on a car's driver side (null releases it), e.g. to photograph Alex's clamps.</summary>
+        public void TestFrameCar(string id) => _testFrameId = id;
+        string _testFrameId;
         public void TestUseStore(ISaveStore store) => _store = store;
         public BeerPongDirector TestOpenBeerPong() { OpenBeerPong(); return _mini as BeerPongDirector; }
         public BeerPongDirector BeerPong => _mini as BeerPongDirector;
@@ -370,7 +373,7 @@ namespace Bootman.Game
         void UpdateWorkCamera()
         {
             bool working = _busy || _stow != null;
-            var slot = _busy && _busyId != null ? Lots.Get(_busyId) : null;
+            var slot = _busy && _busyId != null ? Lots.Get(_busyId) : _testFrameId != null ? Lots.Get(_testFrameId) : null;
             if (slot != null)
             {
                 var o = LotPaths.Left(slot.HeadingDeg); var f = LotPaths.Forward(slot.HeadingDeg);

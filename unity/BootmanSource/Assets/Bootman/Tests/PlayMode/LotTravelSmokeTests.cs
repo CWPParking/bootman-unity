@@ -113,7 +113,11 @@ namespace Bootman.Tests
             d.Menus.Close();
             Assert.IsTrue(d.TestTravel("courtyard"), "Bootman can drive over to see");
             yield return WaitFor(() => !d.Animating, 20f);
+            var alexCar = s.JobsIn("courtyard").First(j => j.Status == JobStatus.Booted && j.AlexBoots).SlotId;
+            d.TestFrameCar(alexCar);
+            yield return new WaitForSecondsRealtime(1.2f);
             yield return FrontLotSmokeTests.Shot("16-alex-booted-courtyard");
+            d.TestFrameCar(null);
             LogAssert.NoUnexpectedReceived();
         }
     }
