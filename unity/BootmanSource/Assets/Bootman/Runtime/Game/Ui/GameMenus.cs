@@ -308,8 +308,8 @@ namespace Bootman.Game.Ui
                 Choices(uc, shirts);
             }
 
-            // Santa Patrol costume: pieces come only from found scratch tickets. A wardrobe of collectibles: the approved
-            // navy uniform is what Bootman wears on the lot (docs/GAME_REQUIREMENTS.md), so nothing here changes the rig.
+            // Santa Patrol costume: pieces come only from found scratch tickets. Chris approved showing worn pieces on
+            // the lot (decision card, 2026-12-09); PatrolDirector.ApplyUniform passes Wardrobe.Equipped to the rig.
             var w = _ctx.Commands.Wardrobe;
             var santa = Card("Santa Patrol costume", w.Unlocked.Count + " of " + Holiday.Parts.Length + " pieces collected. Pieces turn up in lucky tickets you find on the lot.", Holiday.Complete(s) ? "COMPLETE" : null);
             foreach (var part in Holiday.Parts)
@@ -320,7 +320,7 @@ namespace Bootman.Game.Ui
             }
             if (Holiday.Complete(s) && w.Equipped.Count < Holiday.Parts.Length) Btn(santa, "WEAR COMPLETE COSTUME", ButtonStyle.Primary, true, () => { if (_ctx.Commands.HolidayWear(Holiday.Full)) Done("Complete Santa costume picked out.", Gold); });
             if (w.Equipped.Count > 0) Btn(santa, "BACK TO WORK UNIFORM", ButtonStyle.Secondary, true, () => { if (_ctx.Commands.HolidayWear(Holiday.None)) Done("Back to the work uniform."); });
-            if (w.Unlocked.Count > 0) Note(santa, "Your pick is saved in the wardrobe. On patrol Bootman stays in his work uniform.", Muted);
+            if (w.Unlocked.Count > 0) Note(santa, "Bootman wears the pieces you pick while he patrols.", Muted);
 
             Section("Company car");
             var decal = ShopRules.Item("decal"); bool ownsDecal = s.Shop.Owned.Contains("decal");

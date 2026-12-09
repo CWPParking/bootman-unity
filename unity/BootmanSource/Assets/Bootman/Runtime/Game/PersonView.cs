@@ -123,6 +123,8 @@ namespace Bootman.Game
 
         /// <summary>Bootman's shirt colour from the shop (ShopState.Uniform). No effect on drivers or the fallback figure.</summary>
         public void SetUniform(string colour) { if (_rig != null) _rig.SetUniform(colour); }
+        /// <summary>Shirt colour plus worn Santa Patrol costume pieces (see RiggedBootman.SetLook).</summary>
+        public void SetLook(string colour, System.Collections.Generic.IEnumerable<string> santaParts) { if (_rig != null) _rig.SetLook(colour, santaParts); }
 
         /// <summary>Guards the canon rule "exactly two arms and two hands".</summary>
         public void AssertAnatomy()

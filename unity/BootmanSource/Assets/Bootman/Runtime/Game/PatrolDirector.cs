@@ -364,7 +364,8 @@ namespace Bootman.Game
         }
 
         /// <summary>Bootman wears the shirt colour bought in the shop (navy by default; cap and polo change together).</summary>
-        void ApplyUniform() { if (_bootman != null && _s != null) _bootman.SetUniform(_s.Shop?.Uniform ?? "navy"); }
+        // Shirt colour and any Santa Patrol costume pieces marked as worn (Chris approved showing them on the lot, 2026-12-09)
+        void ApplyUniform() { if (_bootman != null && _s != null) _bootman.SetLook(_s.Shop?.Uniform ?? "navy", _s.Shop?.Holiday?.Equipped); }
         /// <summary>A modal is up (sheet overlay or menu screen): no taps, camera gestures or patrol tick.</summary>
         bool Blocked => _hud.OverlayVisible || (_menus != null && _menus.IsOpen);
         public GameMenus Menus => _menus;

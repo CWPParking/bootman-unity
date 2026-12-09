@@ -69,21 +69,79 @@ namespace Bootman.Game
             }
         }
 
-        string _uniform = "navy";
+        string _uniform = "navy", _costume = "";
         /// <summary>Shows the shop's shirt colour ("navy", "forest" or "burgundy"; ShopState.Uniform). The cap and polo
         /// change together; everything else stays canon. Colour variants are recoloured copies of the albedo texture
         /// (Bootman_Texture_0_forest / _burgundy). Unknown or missing colours fall back to navy.</summary>
-        public void SetUniform(string colour)
+        public void SetUniform(string colour) => SetLook(colour, null);
+
+        /// <summary>
+        /// Shirt colour plus the Santa Patrol costume pieces being worn ("hat", "shoes", "shirt", "pants"; Chris approved
+        /// showing them on the lot, 2026-12-09). FIRST-PASS ART: each piece is a red and white repaint of that part of
+        /// the same uniform (Bootman_Santa_*.png laid over the albedo), not a new model, so the hat is a red cap with a
+        /// white band. With no pieces worn this is exactly the canon uniform.
+        /// </summary>
+        public void SetLook(string colour, IEnumerable<string> santaParts)
         {
             if (string.IsNullOrEmpty(colour)) colour = "navy";
-            if (colour == _uniform) return;
+            var parts = new List<string>();
+            if (santaParts != null) foreach (var p in SantaParts) foreach (var q in santaParts) if (p == q && !parts.Contains(p)) parts.Add(p);
+            string costume = string.Join("+", parts);
+            if (colour == _uniform && costume == _costume) return;
             var tex = colour == "navy" ? null : Resources.Load<Texture2D>(AlbedoPath + "_" + colour);
             if (tex == null) { tex = Resources.Load<Texture2D>(AlbedoPath); colour = "navy"; }
             if (tex == null) return;
-            _uniform = colour;
+            Texture shown = tex;
+            if (parts.Count > 0) shown = Composite(colour, tex, parts, costume) ?? tex;
+            _uniform = colour; _costume = costume;
             foreach (var r in GetComponentsInChildren<Renderer>(true))
                 foreach (var m in r.materials)
-                    foreach (var prop in new[] { "_BaseMap", "_MainTex" }) if (m != null && m.HasProperty(prop)) m.SetTexture(prop, tex);
+                    foreach (var prop in new[] { "_BaseMap", "_MainTex" }) if (m != null && m.HasProperty(prop)) m.SetTexture(prop, shown);
+        }
+        public string Costume => _costume;
+
+        static readonly string[] SantaParts = { "hat", "shirt", "pants", "shoes" };
+        static readonly Dictionary<string, Texture2D> Composites = new Dictionary<string, Texture2D>();
+
+        // Lays the worn pieces over the albedo once per combination and keeps the result. The source textures are not
+        // CPU-readable, so each is copied through a render texture first.
+        static Texture2D Composite(string colour, Texture2D albedo, List<string> parts, string costume)
+        {
+            string key = colour + "|" + costume;
+            if (Composites.TryGetValue(key, out var done) && done != null) return done;
+            try
+            {
+                int w = albedo.width, h = albedo.height;
+                var px = ReadPixels(albedo, w, h);
+                foreach (var part in parts)
+                {
+                    var layer = Resources.Load<Texture2D>("Characters/Textures/Bootman_Santa_" + part);
+                    if (layer == null) { Debug.LogWarning("[Bootman] Santa costume layer missing: " + part); continue; }
+                    var lp = ReadPixels(layer, w, h);
+                    for (int i = 0; i < px.Length; i++)
+                    {
+                        int a = lp[i].a; if (a == 0) continue;
+                        var b = px[i]; var t = lp[i];
+                        px[i] = new Color32((byte)((t.r * a + b.r * (255 - a)) / 255), (byte)((t.g * a + b.g * (255 - a)) / 255), (byte)((t.b * a + b.b * (255 - a)) / 255), 255);
+                    }
+                }
+                var tex = new Texture2D(w, h, TextureFormat.RGBA32, true, false) { name = "Bootman_Albedo_" + key, wrapMode = albedo.wrapMode };
+                tex.SetPixels32(px); tex.Apply(true, true);
+                Composites[key] = tex; return tex;
+            }
+            catch (System.Exception e) { Debug.LogWarning("[Bootman] Santa costume could not be painted, keeping the uniform: " + e.Message); return null; }
+        }
+
+        static Color32[] ReadPixels(Texture src, int w, int h)
+        {
+            var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var prev = RenderTexture.active;
+            Graphics.Blit(src, rt); RenderTexture.active = rt;
+            var copy = new Texture2D(w, h, TextureFormat.RGBA32, false, false);
+            copy.ReadPixels(new Rect(0, 0, w, h), 0, 0); copy.Apply(false);
+            RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+            var px = copy.GetPixels32(); Destroy(copy);
+            return px;
         }
         public string Uniform => _uniform;
 
