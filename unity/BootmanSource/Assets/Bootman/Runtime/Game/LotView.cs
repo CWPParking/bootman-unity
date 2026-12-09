@@ -158,6 +158,18 @@ namespace Bootman.Game
             Shapes.Box("AwningR", cafe, new Vector3(6.6f, 3.1f, -.6f), new Vector3(11f, .15f, 1.4f), awning, new Vector3(-15, 0, 0));
             Shapes.Box("SignBoard", cafe, new Vector3(0, 3.75f, -.1f), new Vector3(7f, .8f, .12f), Mats.Get("#5a3320", .4f));
             Shapes.Text("SignText", cafe, new Vector3(0, 3.75f, -.2f), FrontLot.Property.ToUpperInvariant(), Color.white, .42f, 0, false);
+            // Large board leaning back on the roof edge so the name reads from the patrol camera (same as the other lots)
+            {
+                const float tilt = 40f, h = 2.1f, size = 1.9f; string name = FrontLot.Property.ToUpperInvariant();
+                float w = Mathf.Min(FrontLot.MaxX - FrontLot.MinX, name.Length * size * .40f + 2f);
+                float cy = 4.8f + Mathf.Cos(tilt * Mathf.Deg2Rad) * h / 2, bz = 2f + Mathf.Sin(tilt * Mathf.Deg2Rad) * h / 2;
+                Shapes.Box("RoofSignFrame", cafe, new Vector3(0, cy - .02f, bz + .06f), new Vector3(w + .3f, h + .3f, .08f), awning, new Vector3(tilt, 0, 0));
+                Shapes.Box("RoofSignBoard", cafe, new Vector3(0, cy, bz), new Vector3(w, h, .14f), Mats.Get("#f6ecd6", .3f), new Vector3(tilt, 0, 0));
+                var label = Shapes.Text("RoofSignText", cafe, new Vector3(0, cy + .1f, bz - .12f), name, Mats.Hex("#5a3320"), size, 0, false);
+                label.transform.localEulerAngles = new Vector3(tilt, 0, 0);
+                foreach (var x in new[] { -w / 2 + .6f, w / 2 - .6f })
+                    Shapes.Box("RoofSignStrut", cafe, new Vector3(x, 5.05f, bz + .9f), new Vector3(.12f, 1.1f, .12f), Mats.Get("#555555", .4f, true), new Vector3(-25, 0, 0));
+            }
             Shapes.Box("RoofUnitA", cafe, new Vector3(-6, 4.9f, 6), new Vector3(1.4f, .8f, 1.4f), Mats.Get("#b8b8b8", .3f, true));
             Shapes.Box("RoofUnitB", cafe, new Vector3(6, 4.9f, 6), new Vector3(1.4f, .8f, 1.4f), Mats.Get("#b8b8b8", .3f, true));
 
